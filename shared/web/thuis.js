@@ -198,6 +198,7 @@
     list: SVG('<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/>'),
     lib: SVG('<path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.5 1-4 15-3.5-1z"/>'),
     apps: SVG('<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'),
+    land: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>'),
     settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/>')
   };
   function openSidebar() {
@@ -234,6 +235,12 @@
     // Samsung: het eigen startscherm van de tv blijft altijd bereikbaar (tv-instellingen, Art Mode, bronnen).
     if (N && N.samsungHome) tail.push(item('samsung', 'Samsung-startscherm', NAVICON.home, function () { closeOverlay(); if (!N.samsungHome()) toast('Het Samsung-startscherm openen lukt niet'); }));
     tail.forEach(function (b) { svcBox.appendChild(b); });
+    // Land kiezen (NordVPN via OPNsense): alleen als de beheerder het voor dit apparaat heeft aangezet.
+    get('/api/vpn').then(function (v) {
+      if (!v.enabled || !nav.isConnected) return;
+      var b = item('land', 'Land: ' + v.name, NAVICON.land, function () { closeOverlay(); chooseLand(v); });
+      svcBox.insertBefore(b, tail[1]);
+    }).catch(function () {});
     openOverlay(nav);
     overlay.classList.add('side-ov');
     focus(nav.querySelector('#nav-cur') || nav.querySelector('.it'));
@@ -1483,6 +1490,23 @@
     }, function (e) { toast(e.message); });
   }
 
+  // ---------- land kiezen (NordVPN via OPNsense) ----------
+  // De server zet dit apparaat in de tunnel van het gekozen land. Netflix e.d. kijken pas na opnieuw starten naar het nieuwe land.
+  // Het land geldt voor alle tv's die via de VPN kijken (er kan maar één NordVPN-tunnel tegelijk); dat zeggen we erbij.
+  function chooseLand(v, after) {
+    var mee = v.others && v.others.length ? v.others.join(' en ') : '';
+    menu('Land voor dit apparaat', v.lands.map(function (l) {
+      return [l.name + (l.code === v.current ? '  ✓' : ''), function () {
+        if (l.code === v.current) return;
+        toast('Bezig met wisselen naar ' + l.name + '…', 10000);
+        api('POST', '/api/vpn', { land: l.code }).then(function (r) {
+          toast('Dit apparaat kijkt nu via ' + r.name + '.' + (l.code && mee ? ' Ook ' + mee + ' kijkt nu via ' + r.name + '.' : '') + ' Start Netflix opnieuw, dan ziet Netflix het nieuwe land.', 8000);
+          if (after) after(r);
+        }, function (e) { toast('Wisselen lukt niet: ' + e.message, 7000); });
+      }];
+    }));
+  }
+
   // ---------- instellingen ----------
   screens.settings = function (a) {
     var el = h('div', { class: 'screen' }), tab = a.tab || 'device';
@@ -1505,6 +1529,13 @@
           S.view = view; fit(); a._focus = null; go('settings', a, true);
         }, function (e) { toast(e.message); });
       });
+      // Land kiezen bovenaan, als het voor dit apparaat aan staat (komt even later binnen van de server).
+      var landAt = h('div'); main.appendChild(landAt);
+      get('/api/vpn').then(function (v) {
+        if (!v.enabled || !landAt.isConnected) return;
+        main.insertBefore(F(h('button', { class: 'listrow' }, '<span style="display:flex;flex-direction:column;gap:4px;text-align:left"><b>Land (VPN)</b><span class="dim" style="font-size:18px">' + esc(v.name) + (v.others && v.others.length ? ' · ook via VPN: ' + esc(v.others.join(', ')) : ': voor Netflix e.d. uit een ander land') + '</span></span><span>›</span>'),
+          function () { chooseLand(v, function () { a._focus = null; go('settings', a, true); }); }), landAt);
+      }).catch(function () {});
       saverRows(row, function () { a._focus = null; go('settings', a, true); });
       if (K.can.system) {
         row('Alle Android-instellingen', 'De instellingen van dit apparaat zelf', function () { N.openSystem('all'); });

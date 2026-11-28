@@ -22,6 +22,7 @@ import * as fanart from './fanart.js';
 import { pipe, target } from './proxy.js';
 import * as hls from './hls.js';
 import { status } from './status.js';
+import * as vpn from './vpn.js';
 
 const PORT = +process.env.PORT || 8484;
 const WEB = path.resolve(new URL('../../shared/web', import.meta.url).pathname);
@@ -80,8 +81,13 @@ on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSetting
   users: auth.users(), log: auth.auditLog(), status: await status() }));
 on('POST', '/api/admin/settings', 'admin', ({ b, me }) => { setSettings(b); uncache(''); auth.audit(me.name, 'koppelingen aangepast: ' + Object.keys(b).join(', ')); return { ok: true }; });
 on('POST', '/api/admin/code', 'admin', ({ me }) => { auth.audit(me.name, 'koppelcode aangevraagd'); return { code: auth.newCode(), minutes: 10 }; });
-on('DELETE', '/api/admin/devices/:id', 'admin', ({ p, me }) => { auth.unpair(p.id); auth.audit(me.name, 'tv ontkoppeld #' + p.id); return { ok: true }; });
-on('POST', '/api/admin/devices/:id', 'admin', ({ p, b, me }) => { auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id); return auth.devices(); });
+on('DELETE', '/api/admin/devices/:id', 'admin', async ({ p, me }) => { await vpn.setIp(p.id, '').catch(() => {}); auth.unpair(p.id); auth.audit(me.name, 'tv ontkoppeld #' + p.id); return { ok: true }; });
+on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
+  if (b.vpn_ip != null) { await vpn.setIp(p.id, b.vpn_ip); auth.audit(me.name, `vast adres voor land kiezen #${p.id}: ${vpn.goodIp(b.vpn_ip) || 'uit'}`); }
+  else { auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id); }
+  return auth.devices();
+});
+on('GET', '/api/admin/vpn', 'admin', () => vpn.test());
 on('POST', '/api/admin/profiles/:id/move', 'admin', ({ p, b }) => { profiles.move(p.id, +b.dir); return profiles.list(); });
 // Plex-profielen (Plex Home) om aan een Sjuul TV-profiel te koppelen. 'hoofd' = het hoofdaccount van de server.
 on('GET', '/api/admin/plex/users', 'admin', async () => (await plex.homeUsers()).map(u => ({ value: u.admin ? 'hoofd' : u.id, name: u.name, pin: u.pin, admin: u.admin })));
@@ -123,6 +129,11 @@ on('POST', '/api/device', 'device', ({ dev, b }) => {
   // Weergave mag altijd; profiel en vragen alleen als het apparaat niet vastgezet is.
   if (dev.locked && b.profile != null) throw Object.assign(new Error('Dit apparaat is vastgezet op een profiel'), { status: 403 });
   auth.setDevice(dev.id, { profile: b.profile, view: b.view }); return { ok: true };
+});
+// Land kiezen (NordVPN via OPNsense): alleen voor dit apparaat, en alleen als de beheerder er een vast adres voor heeft ingesteld.
+on('GET', '/api/vpn', 'device', ({ dev }) => vpn.forDevice(dev));
+on('POST', '/api/vpn', 'device', async ({ dev, b }) => {
+  const r = await vpn.choose(dev, b.land); auth.audit(dev.name, 'land gekozen: ' + r.name); return r;
 });
 on('GET', '/api/avatars', 'device', () => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'avatars/index.json'), 'utf8')));
 // Foto's bovenaan Thuis
@@ -385,4 +396,7 @@ setInterval(() => epg.refresh(), 6 * 3600e3);
 // Daarna elk uur, tot alles binnen is; ook de IMDb-cijfers (binnen de daglimiet van OMDb).
 setTimeout(() => catalog.enrich().catch(() => {}), 120e3);
 setInterval(() => catalog.enrich().catch(() => {}), 3600e3);
+// Land kiezen: OPNsense vergeet zijn externe aliassen bij een herstart. Elke 5 minuten alles terugzetten zoals het hoort.
+setTimeout(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 15e3);
+setInterval(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 5 * 60e3);
 process.on('SIGTERM', () => { hls.stopAll(); server.close(); db.close(); process.exit(0); });
