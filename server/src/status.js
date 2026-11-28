@@ -2,6 +2,7 @@
 import { S } from './db.js';
 import { http, json, enc } from './http.js';
 import * as fanart from './fanart.js';
+import * as vpn from './vpn.js';
 
 const checks = {
   dispatcharr: () => !S('server') ? null : http(`${S('server')}/player_api.php?username=${enc(S('user'))}&password=${enc(S('pass'))}`, { timeout: 6000, what: 'Dispatcharr' }),
@@ -15,6 +16,8 @@ const checks = {
     .then(r => { if (r?.Response !== 'True') throw new Error(r?.Error || 'OMDb weigert de sleutel'); })),
   fanart: () => !S('fanartKey') ? null : fanart.test().then(r => { if (!r.ok) throw new Error(r.error); }),
   opensubtitles: () => !S('osKey') ? null : http('https://api.opensubtitles.com/api/v1/infos/formats', { headers: { 'Api-Key': S('osKey'), 'User-Agent': 'Thuis v1.0' }, timeout: 6000, what: 'OpenSubtitles' }),
+  // Alleen als land kiezen is ingesteld.
+  opnsense: () => !S('opnUrl') ? null : vpn.test().then(r => { if (!r.ok) throw new Error(r.error); }),
   youtube: () => !S('youtubeKey') ? null : http(`https://www.googleapis.com/youtube/v3/i18nLanguages?part=snippet&hl=nl&key=${enc(S('youtubeKey'))}`, { timeout: 6000, what: 'YouTube' })
 };
 let last = { at: 0, sources: {} };

@@ -39,7 +39,7 @@ export function deviceFor(key, ip) {
   if (d) db.prepare('UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?').run(Date.now(), ip, d.id);
   return d || null;
 }
-export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked }));
+export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked }));
 export function setDevice(id, o) {
   const cur = db.prepare('SELECT name, profile, locked, view FROM devices WHERE id = ?').get(+id); if (!cur) return;
   const view = ['normaal', 'compact', 'ruim'].includes(o.view) ? o.view : cur.view;
