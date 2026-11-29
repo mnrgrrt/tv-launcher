@@ -128,7 +128,8 @@
   // Terug in Thuis. Na aan/uit eerst kiezen wie er kijkt (behalve op een vastgezet apparaat).
   window.__resume = function (woke) { if (woke && S.profiles) { go('home', {}, 'root'); wakeWho(); } };
   // Home-knop op de afstandsbediening: altijd naar het beginscherm.
-  window.__home = function () { if (window.Speler && Speler.isOpen()) Speler.close(); if (!S.profile) return; go('home', {}, 'root'); };
+  // Terug op de voorgrond (Samsung: ook bij het openen van de app): naar Home. Niet als je net moet kiezen wie er kijkt.
+  window.__home = function () { if (window.Speler && Speler.isOpen()) Speler.close(); if (!S.profile || (current && current.name === 'who')) return; go('home', {}, 'root'); };
   function manyProfiles() { return S.profiles && S.profiles.length > 1 && !(S.device && S.device.locked); }
   function wakeWho() { if (manyProfiles()) whoDialog(true); }
   // Rij met profielen: tot 5 op één regel, meer dan 5 netjes verdeeld over twee regels (6 = 3 en 3). Maten uit thuis.css (.who):
