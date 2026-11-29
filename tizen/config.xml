@@ -5,6 +5,8 @@
     <name>Sjuul TV</name>
     <content src="index.html"/>
     <icon src="icon.png"/>
+    <!-- De tv start Sjuul TV alvast op de achtergrond, dan staat hij er sneller als je hem opent. -->
+    <tizen:metadata key="http://samsung.com/tv/metadata/prelaunch.support" value="true"/>
     <feature name="http://tizen.org/feature/screen.size.all"/>
     <!-- De schermen komen van tv-serverr in het eigen netwerk (http). -->
     <access origin="*" subdomains="true"/>

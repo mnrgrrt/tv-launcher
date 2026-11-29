@@ -349,14 +349,23 @@
   function start() {
     var base = url();
     if (!base) return opzet();
-    fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error(r.status); return loadInputs(); }).then(function () {
-      var b = saved();
-      if (b) return run(function (n) { return n in b.files ? Promise.resolve(b.files[n]) : Promise.reject(new Error(n)); }, base + b.base, b.version);
+    // HDMI-ingangen: hooguit 1,5 s op wachten. Vlak na het aanzetten kan de tv daar lang over doen;
+    // komen ze later binnen, dan werkt Home ze bij (window.__inputs).
+    var late = false, ins = loadInputs().then(function () { if (late && window.__inputs) window.__inputs(); });
+    var inputs = Promise.race([ins, new Promise(function (done) { setTimeout(function () { late = true; done(); }, 1500); })]);
+    var fail = function () { LS.removeItem(SCHERM); opzet('Sjuul TV kon niet starten. Kies Verder om het opnieuw te proberen.'); };   // bewaarde schermen kapot: volgende start weer die uit het pakket
+    // Schermen bewaard: meteen tekenen, niet eerst op tv-serverr wachten (vlak na het aanzetten heeft de tv vaak nog geen netwerk).
+    // Is de server er niet, dan zeggen de schermen dat zelf, met Opnieuw proberen.
+    var b = saved();
+    if (b) return inputs.then(function () {
+      return run(function (n) { return n in b.files ? Promise.resolve(b.files[n]) : Promise.reject(new Error(n)); }, base + b.base, b.version);
+    }).catch(fail);
+    // Nog niets bewaard (net geïnstalleerd): eerst kijken of tv-serverr er is, dan de schermen uit het pakket.
+    fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error(r.status); return inputs; }, function () { throw 'server'; }).then(function () {
       return run(function (n) { return fetch('app/' + n).then(function (r) { if (!r.ok) throw new Error(n); return r.text(); }); }, 'app/', '');
-    }, function () { throw 'server'; }).catch(function (e) {
+    }).catch(function (e) {
       if (e === 'server') return opzet('tv-serverr is niet bereikbaar op ' + base + '. Klopt het adres?');
-      LS.removeItem(SCHERM);   // bewaarde schermen kapot of onvolledig: volgende start weer die uit het pakket
-      opzet('Sjuul TV kon niet starten. Kies Verder om het opnieuw te proberen.');
+      fail();
     });
   }
   document.addEventListener('DOMContentLoaded', start);

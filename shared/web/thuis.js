@@ -131,6 +131,12 @@
   window.__home = function () { if (window.Speler && Speler.isOpen()) Speler.close(); if (!S.profile) return; go('home', {}, 'root'); };
   function manyProfiles() { return S.profiles && S.profiles.length > 1 && !(S.device && S.device.locked); }
   function wakeWho() { if (manyProfiles()) whoDialog(true); }
+  // Rij met profielen: tot 5 op één regel, meer dan 5 netjes verdeeld over twee regels (6 = 3 en 3). Maten uit thuis.css (.who):
+  // knop 150 breed, 40 ertussen. Per knop 190 rekenen: op de Samsung zet de schil die 40 als marge rechts van elke knop.
+  function whoRow(n) {
+    var cols = n <= 5 ? n : Math.ceil(n / 2);
+    return h('div', { class: 'who', style: 'width:' + cols * 190 + 'px' });
+  }
 
   K.ui.toast = toast; K.ui.sheet = function (t, items) { menu(t, items); }; K.ui.askWho = askWho; K.ui.unpaired = function () { go('pair', {}, 'root'); };
 
@@ -410,7 +416,7 @@
         var first = w[0];
         d.appendChild(h('h2', null, esc(first.name) + ' kijkt dit, verder als ' + esc(first.name) + '?'));
         d.appendChild(h('div', { class: 'dim', style: 'font-size:22px' }, 'Dan gaat het verder waar ' + esc(first.name) + ' was, en telt het kijken bij ' + esc(first.name) + '.'));
-        var row = h('div', { class: 'who' }), order = [];
+        var row = whoRow(S.profiles.length), order = [];
         order.push(first.id, S.profile);
         S.profiles.forEach(function (p) { if (order.indexOf(p.id) < 0) order.push(p.id); });
         var left = 6, timer;
@@ -600,7 +606,7 @@
   screens.who = function () {
     var el = h('div', { class: 'screen', style: 'background:radial-gradient(1200px 700px at 50% 30%, #13242e 0%, #05070a 70%)' });
     var box = h('div', { style: 'position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:90px' }, '<h1 style="font-size:64px;font-weight:600">Wie kijkt er?</h1>');
-    var row = h('div', { class: 'who' });
+    var row = whoRow(S.profiles.length);
     S.profiles.forEach(function (p) {
       var b = F(h('button', { class: 'who-item' }, '<img alt="" src="' + esc(img(p.avatarUrl)) + '"><span>' + esc(p.name) + '</span>'), function () { setProfile(p.id); go('home', {}, 'root'); });
       if (p.id === S.profile) b.id = 'cur';
@@ -611,8 +617,8 @@
     return el;
   };
   function whoDialog(must) {
-    var d = h('div', { class: 'dialog' }, '<h2>Wie kijkt er?</h2>'), row = h('div', { class: 'who' });
     var locked = S.device && S.device.locked;
+    var d = h('div', { class: 'dialog' }, '<h2>Wie kijkt er?</h2>'), row = whoRow(locked ? 1 : S.profiles.length);
     S.profiles.forEach(function (p) {
       if (locked && p.id !== S.profile) return;
       var b = F(h('button', { class: 'who-item' }, '<img alt="" src="' + esc(img(p.avatarUrl)) + '"><span>' + esc(p.name) + '</span>'), function () {
