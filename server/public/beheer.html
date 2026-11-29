@@ -55,7 +55,7 @@ nav.tabs button.on{background:var(--acc);color:var(--acctxt);border-color:var(--
   <p class="dim">Nieuwe zenders in Dispatcharr komen vanzelf binnen 6 uur op alle tv's. Met deze knop meteen.</p></div>
  <div class="card" data-tab="apparaten"><h2>Tv koppelen</h2><p class="dim">Vraag een code aan en typ die op de tv in. De code is 10 minuten geldig.</p>
   <div class="code" id="code"></div><button id="newcode">Nieuwe code</button></div>
- <div class="card" data-tab="apparaten"><h2>Gekoppelde apparaten</h2><p class="dim">Standaardprofiel: daarmee start het apparaat meteen. Vast: op dat apparaat kan niet van profiel gewisseld worden. Bij elk aanzetten vraagt Sjuul TV wie er kijkt, behalve op een vast apparaat. Vast adres: alleen invullen als je op dat apparaat een land wilt kunnen kiezen (NordVPN via OPNsense). HDMI-namen stel je op de tv zelf in (Profiel, apps, Naam); ze worden per tv hier bewaard en komen terug na opnieuw installeren. Schermen: alleen voor de Samsung-versie. Die haalt nieuwe schermen zelf op en gebruikt ze bij de volgende start; met Testkanaal krijgt hij de laatste testversie.</p><div id="devices"></div><div class="dim" id="screens" style="margin-top:8px"></div></div>
+ <div class="card" data-tab="apparaten"><h2>Gekoppelde apparaten</h2><p class="dim">Standaardprofiel: daarmee start het apparaat meteen. Vast: op dat apparaat kan niet van profiel gewisseld worden. Bij elk aanzetten vraagt Sjuul TV wie er kijkt, behalve op een vast apparaat. Vast adres: alleen invullen als je op dat apparaat een land wilt kunnen kiezen (NordVPN via OPNsense). Tegels: per tv apps of HDMI-ingangen verbergen of een andere naam geven (HDMI kan ook op de tv zelf, via Profiel, apps). Dit komt terug na opnieuw installeren als de tv hetzelfde vaste adres houdt. Schermen: alleen voor de Samsung-versie. Die haalt nieuwe schermen zelf op en gebruikt ze bij de volgende start; met Testkanaal krijgt hij de laatste testversie.</p><div id="devices"></div><div class="dim" id="screens" style="margin-top:8px"></div></div>
  <div class="card" data-tab="profielen"><h2>Eigen foto's</h2><p class="dim">Drie albums voor de schermbeveiliging. Album 1 staat ook bovenaan Home. Liggende foto's werken het best; de pagina verkleint ze zelf.</p>
   <div class="row" style="justify-content:flex-start;gap:8px"><button class="ghost" data-album="1">Album 1</button><button class="ghost" data-album="2">Album 2</button><button class="ghost" data-album="3">Album 3</button></div>
   <div id="photos" style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0"></div>
@@ -118,19 +118,29 @@ function plexSel(p){const cur=p.plex_user||'',none=p.id===1?'Plex: hoofdaccount 
  const opts=(PLEX||[]).map(u=>`<option value="${esc(u.value)}" ${u.value===cur?'selected':''}>Plex: ${esc(u.name)}${u.admin?' (hoofdaccount)':''}${u.pin?' 🔒':''}</option>`);
  if(cur&&!(PLEX||[]).some(u=>u.value===cur))opts.push(`<option value="${esc(cur)}" selected>Plex: ${esc(p.plex_name||'?')}</option>`);
  return `<select data-plexsel="${p.id}" style="margin-left:10px" title="Plex-profiel: verder kijken en gezien komen dan uit dat profiel in Plex"><option value="">${none}</option>${opts.join('')}</select>`}
-// HDMI van deze tv in één regel: "HDMI 1 Ziggo · HDMI 3 verborgen".
-function hdmiTxt(c){if(!c)return'';const n=c.names||{},hid=c.hidden||[],ports=[...new Set([...Object.keys(n),...hid])].sort((a,b)=>a-b);
- return ports.length?'<br>'+ports.map(p=>'HDMI '+esc(p)+(n[p]?' '+esc(n[p]):'')+(hid.includes(p)?' (verborgen)':'')).join(' · '):''}
+// Tegels van een tv: wat hij heeft (tiles_seen) plus wat er al ingesteld is. Eén regel in de lijst, en een paneel om aan te passen.
+let DEVS=[],TOPEN=new Set();
+const tileList=x=>{const seen=x.tiles_seen||[],c=x.tiles||{},keys=new Set(seen.map(t=>t.key)),l=seen.slice();
+ [...Object.keys(c.names||{}),...(c.hidden||[])].forEach(k=>{if(!keys.has(k)){keys.add(k);l.push({key:k,name:/^hdmi:/.test(k)?'HDMI '+k.slice(5):k,gone:true})}});return l};
+function tilesTxt(x){const c=x.tiles||{},n=c.names||{},hid=c.hidden||[],l=tileList(x).filter(t=>n[t.key]||hid.includes(t.key));
+ return l.length?'<br>'+l.map(t=>esc(n[t.key]?t.name+' → '+n[t.key]:t.name)+(hid.includes(t.key)?' (verborgen)':'')).join(' · '):''}
+function tilesPanel(x){const c=x.tiles||{},n=c.names||{},hid=c.hidden||[],l=tileList(x);
+ if(!l.length)return`<div class="dim" style="padding:8px 0 12px">Deze tv heeft nog niet doorgegeven welke tegels hij heeft. Start Sjuul TV op de tv opnieuw.</div>`;
+ return`<div style="padding:4px 0 12px"><div class="dim">Geldt voor iedereen op deze tv. Apps per profiel regelen mensen zelf op de tv.</div>${l.map(t=>`<div class="row" style="border-top:0;padding:4px 0">
+  <div style="flex:1">${esc(t.name)}${t.gone?' <span class="dim">(nu niet op de tv)</span>':''}</div>
+  <input data-tname="${x.id}" data-k="${esc(t.key)}" value="${esc(n[t.key]||'')}" placeholder="${esc(t.name)}" maxlength="24" style="width:180px">
+  <label style="margin:0;display:flex;align-items:center;gap:4px;width:110px"><input type="checkbox" data-thide="${x.id}" data-k="${esc(t.key)}" ${hid.includes(t.key)?'checked':''}> Verbergen</label></div>`).join('')}
+  <button data-tsave="${x.id}">Tegels opslaan</button> <span class="dim" id="tmsg-${x.id}"></span></div>`}
 async function load(){upd().catch(()=>{});const d=await api('GET','/api/admin/settings');show('app');
  if(PLEX===null)PLEX=await api('GET','/api/admin/plex/users').catch(()=>[]);
  $('status').innerHTML=Object.entries(d.status.sources).map(([k,v])=>`<div class="row"><div><span class="dot ${v.ok?'ok':'bad'}"></span>${esc(NAMES[k]||k)}</div><div class="dim">${v.ok?'bereikbaar':esc(v.error)}</div></div>`).join('');
  PROF=d.profiles;
- $('devices').innerHTML=d.devices.map(x=>`<div class="row"><div>${esc(x.name)}<div class="dim">laatst ${when(x.last_seen)} · ${esc(x.last_ip)}${x.vpn_ip?' · '+(x.vpn?'via VPN':'Nederland'):''}${hdmiTxt(x.hdmi)}</div></div><div class="acts">
+ DEVS=d.devices;$('devices').innerHTML=d.devices.map(x=>`<div class="row"><div>${esc(x.name)}<div class="dim">laatst ${when(x.last_seen)} · ${esc(x.last_ip)}${x.vpn_ip?' · '+(x.vpn?'via VPN':'Nederland'):''}${tilesTxt(x)}</div></div><div class="acts">
   <select data-dev="${x.id}" data-f="profile"><option value="0">Geen standaardprofiel</option>${d.profiles.map(p=>`<option value="${p.id}" ${p.id===x.profile?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
   <label style="margin:0;display:flex;align-items:center;gap:4px"><input type="checkbox" data-dev="${x.id}" data-f="locked" ${x.locked?'checked':''} ${x.profile?'':'disabled'}> Vast</label>
   <select data-dev="${x.id}" data-f="channel" title="Welke schermen dit apparaat ophaalt (alleen de Samsung-versie)"><option value="">Gewone schermen</option><option value="test" ${x.channel==='test'?'selected':''}>Testkanaal</option></select>
   <input data-dev="${x.id}" data-f="vpn_ip" value="${esc(x.vpn_ip)}" placeholder="vast adres, bv. ${esc(x.last_ip)}" style="width:170px" title="Vast adres van dit apparaat (DHCP-reservering in OPNsense). Ingevuld: op dit apparaat kun je een land kiezen. Leeg: uit.">
-  <button class="ghost" data-unpair="${x.id}">Ontkoppelen</button></div></div>`).join('')||'<div class="dim">Nog geen apparaten.</div>';
+  <button class="ghost" data-tiles="${x.id}">Tegels</button><button class="ghost" data-unpair="${x.id}">Ontkoppelen</button></div></div>${TOPEN.has(x.id)?tilesPanel(x):''}`).join('')||'<div class="dim">Nog geen apparaten.</div>';
  const sc=d.screens||{};$('screens').textContent=sc.used?('Testkanaal: '+(sc.error?'ophalen mislukt: '+sc.error:sc.mark?'testschermen van '+when(Date.parse(sc.mark.split(' ')[0])):'nog niet opgehaald')+(sc.at?' (gekeken '+when(sc.at)+')':'')):'';
  drawPhotos();
  $('profiles').innerHTML=d.profiles.map(p=>`<div class="row"><div class="pl"><img class="av" src="${esc(p.avatarUrl)}" alt="" data-pick="${p.id}">${esc(p.name)} <label class="dim" style="margin-left:10px;display:inline-flex;gap:6px;align-items:center"><input type="checkbox" data-admin="${p.id}" ${p.admin?'checked':''}> mag alles</label>${plexSel(p)}</div><div class="acts">
@@ -160,6 +170,11 @@ $('photo').onchange=async()=>{const f=$('photo').files[0];if(!f)return;if(f.size
 $('hist').onchange=async()=>{const f=$('hist').files[0];if(!f)return;if(f.size>4*1024*1024){alert('Bestand te groot');return}
  try{const r=await api('POST','/api/admin/profiles/'+PICK+'/history',{csv:await f.text()});alert(r.titles+' titels gevonden. De server zoekt ze nu op; dat duurt een paar minuten.');load()}catch(x){alert(x.message)}$('hist').value=''};
 document.addEventListener('click',async e=>{const t=e.target.dataset;
+ if(t.tiles){const id=+t.tiles;TOPEN.has(id)?TOPEN.delete(id):TOPEN.add(id);load();return}
+ if(t.tsave){const id=t.tsave,names={},hidden=[];
+  document.querySelectorAll(`[data-tname="${id}"]`).forEach(i=>{if(i.value.trim())names[i.dataset.k]=i.value.trim()});
+  document.querySelectorAll(`[data-thide="${id}"]`).forEach(i=>{if(i.checked)hidden.push(i.dataset.k)});
+  try{await api('POST','/api/admin/devices/'+id+'/tiles',{names,hidden});load()}catch(x){$('tmsg-'+id).textContent=x.message}return}
  if(t.move){await api('POST','/api/admin/profiles/'+t.move+'/move',{dir:+t.dir});load();return}
  if(t.pick){picker(t.pick);return}
  if(t.set){await api('POST','/api/admin/profiles/'+PICK+'/avatar',{avatar:+t.set});$('picker').hidden=true;load();return}

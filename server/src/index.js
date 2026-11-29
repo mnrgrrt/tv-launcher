@@ -83,6 +83,11 @@ on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSetting
   users: auth.users(), log: auth.auditLog(), status: await status() }));
 on('POST', '/api/admin/settings', 'admin', ({ b, me }) => { setSettings(b); uncache(''); auth.audit(me.name, 'koppelingen aangepast: ' + Object.keys(b).join(', ')); return { ok: true }; });
 on('POST', '/api/admin/code', 'admin', ({ me }) => { auth.audit(me.name, 'koppelcode aangevraagd'); return { code: auth.newCode(), minutes: 10 }; });
+// Tegels van een tv vanaf de beheerpagina (verbergen en naam). Ook per adres bewaard, net als vanaf de tv.
+on('POST', '/api/admin/devices/:id/tiles', 'admin', ({ p, b, me }) => {
+  const d = auth.devices().find(x => x.id === +p.id); if (!d) throw Object.assign(new Error('Onbekend apparaat'), { status: 404 });
+  const v = auth.setTiles(d.id, b, d.last_ip); auth.audit(me.name, `tegels aangepast voor ${d.name} (#${d.id})`); return v;
+});
 on('DELETE', '/api/admin/devices/:id', 'admin', async ({ p, me }) => { await vpn.setIp(p.id, '').catch(() => {}); auth.unpair(p.id); auth.audit(me.name, 'tv ontkoppeld #' + p.id); return { ok: true }; });
 on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
   if (b.vpn_ip != null) { await vpn.setIp(p.id, b.vpn_ip); auth.audit(me.name, `vast adres voor land kiezen #${p.id}: ${vpn.goodIp(b.vpn_ip) || 'uit'}`); }
@@ -130,9 +135,10 @@ on('POST', '/api/admin/update', 'admin', ({ me }) => { fs.writeFileSync(FLAG, St
 on('GET', '/api/admin/status', 'admin', () => status(true));
 
 // Gekoppelde tv's
-on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', hdmi: auth.hdmiOf(dev) }));
-// HDMI-namen en verborgen ingangen van deze tv (mag ook als het apparaat vastgezet is: dat gaat over profielen).
-on('POST', '/api/device/hdmi', 'device', ({ req, dev, b }) => auth.setHdmi(dev.id, b, ipOf(req)));
+on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', tiles: auth.tilesOf(dev) }));
+// Tegels van deze tv: namen en verborgen (mag ook als het apparaat vastgezet is: dat gaat over profielen), en welke tegels hij heeft.
+on('POST', '/api/device/tiles', 'device', ({ req, dev, b }) => auth.setTiles(dev.id, b, ipOf(req)));
+on('POST', '/api/device/tiles/seen', 'device', ({ dev, b }) => auth.setTilesSeen(dev.id, b.list));
 // Op de tv zelf: standaardprofiel en vraag-instelling kiezen, behalve als het apparaat vastgezet is.
 on('POST', '/api/device', 'device', ({ dev, b }) => {
   // Weergave mag altijd; profiel en vragen alleen als het apparaat niet vastgezet is.

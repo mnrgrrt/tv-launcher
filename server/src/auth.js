@@ -9,10 +9,27 @@ try { db.exec('ALTER TABLE devices ADD COLUMN locked INTEGER DEFAULT 0'); } catc
 try { db.exec('ALTER TABLE devices DROP COLUMN ask'); } catch {}   // was: wanneer "Wie kijkt er?"; nu altijd bij aanzetten
 try { db.exec("ALTER TABLE devices ADD COLUMN view TEXT DEFAULT ''"); } catch {}        // weergave: normaal | compact | ruim ('' = standaard van het apparaat)
 try { db.exec("ALTER TABLE devices ADD COLUMN channel TEXT DEFAULT ''"); } catch {}     // schermen: '' = gewoon (main), 'test' = testkanaal (Samsung-versie)
-try { db.exec("ALTER TABLE devices ADD COLUMN hdmi TEXT DEFAULT ''"); } catch {}        // HDMI per tv: {"names":{"1":"Ziggo"},"hidden":["3"]}
-// Laatste HDMI-instellingen per adres. Wordt de app opnieuw geïnstalleerd, dan koppelt de tv als nieuw apparaat.
-// Komt die van hetzelfde adres (vaste DHCP-reservering), dan krijgt hij zijn namen terug, ook als het oude apparaat al weg is.
-db.exec('CREATE TABLE IF NOT EXISTS hdmi_ip (ip TEXT PRIMARY KEY, hdmi TEXT, at INTEGER)');
+// Tegels per tv (apps en HDMI): eigen naam en verborgen. {"names":{"hdmi:1":"Ziggo"},"hidden":["hdmi:3"]}
+// Sleutel: de dienst uit services.json (bijv. "netflix") of "hdmi:<poort>". Instellen op de tv (HDMI) of op de beheerpagina (alles).
+try { db.exec("ALTER TABLE devices ADD COLUMN tiles TEXT DEFAULT ''"); } catch {}
+// Welke tegels de tv zelf heeft (doorgegeven door de tv), zodat de beheerpagina ze kan tonen: [{"key":"netflix","name":"Netflix"}]
+try { db.exec("ALTER TABLE devices ADD COLUMN tiles_seen TEXT DEFAULT ''"); } catch {}
+// Laatste tegel-instellingen per adres. Wordt de app opnieuw geïnstalleerd, dan koppelt de tv als nieuw apparaat.
+// Komt die van hetzelfde adres (vaste DHCP-reservering), dan krijgt hij ze terug, ook als het oude apparaat al weg is.
+db.exec('CREATE TABLE IF NOT EXISTS tiles_ip (ip TEXT PRIMARY KEY, tiles TEXT, at INTEGER)');
+// Overstap van versie 79/80 (alleen HDMI, sleutel = poortnummer): omzetten en de oude kolom en tabel weghalen.
+{
+  const conv = j => { try { const o = JSON.parse(j || '{}'), n = {}; Object.keys(o.names || {}).forEach(k => { n['hdmi:' + k] = o.names[k]; }); return JSON.stringify({ names: n, hidden: (o.hidden || []).map(k => 'hdmi:' + k) }); } catch { return ''; } };
+  const cols = db.prepare('PRAGMA table_info(devices)').all().map(c => c.name);
+  if (cols.includes('hdmi')) {
+    for (const d of db.prepare("SELECT id, hdmi FROM devices WHERE hdmi != '' AND (tiles IS NULL OR tiles = '')").all()) db.prepare('UPDATE devices SET tiles = ? WHERE id = ?').run(conv(d.hdmi), d.id);
+    db.exec('ALTER TABLE devices DROP COLUMN hdmi');
+  }
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hdmi_ip'").get()) {
+    for (const r of db.prepare('SELECT ip, hdmi, at FROM hdmi_ip').all()) db.prepare('INSERT OR IGNORE INTO tiles_ip (ip, tiles, at) VALUES (?, ?, ?)').run(r.ip, conv(r.hdmi), r.at);
+    db.exec('DROP TABLE hdmi_ip');
+  }
+}
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => { const x = Buffer.from(a || ''), y = Buffer.from(b || ''); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -34,34 +51,44 @@ export function pair(code, name, ip) {
   if (!until || until < Date.now()) { fail(ip); throw Object.assign(new Error('Code onbekend of verlopen'), { status: 403 }); }
   codes.delete(String(code));
   const key = crypto.randomBytes(32).toString('hex');
-  const hdmi = (db.prepare('SELECT hdmi FROM hdmi_ip WHERE ip = ?').get(ip) || {}).hdmi || '';
-  db.prepare('INSERT INTO devices (name, key_hash, created, last_seen, last_ip, hdmi) VALUES (?, ?, ?, ?, ?, ?)').run(String(name || 'tv').slice(0, 40), sha(key), Date.now(), Date.now(), ip, hdmi);
+  const tiles = (db.prepare('SELECT tiles FROM tiles_ip WHERE ip = ?').get(ip) || {}).tiles || '';
+  db.prepare('INSERT INTO devices (name, key_hash, created, last_seen, last_ip, tiles) VALUES (?, ?, ?, ?, ?, ?)').run(String(name || 'tv').slice(0, 40), sha(key), Date.now(), Date.now(), ip, tiles);
   return key;
 }
 
-// HDMI-instellingen netjes maken: alleen poortnummers, korte namen. Rare invoer valt weg.
-export function cleanHdmi(o) {
-  const port = k => /^\d{1,2}$/.test(String(k));
+// ---------- tegels per tv ----------
+// Rare invoer valt weg: alleen nette sleutels, korte namen zonder < >, hooguit 60 stuks.
+const tileKey = k => /^[a-z0-9][a-z0-9:_.-]{0,39}$/i.test(String(k));
+const tileName = (v, n) => String(v == null ? '' : v).replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+export function cleanTiles(o) {
   const names = {}, src = (o && typeof o.names === 'object' && o.names) || {};
-  Object.keys(src).filter(port).slice(0, 10).forEach(k => { const v = String(src[k] || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); if (v) names[k] = v; });
-  const hidden = [...new Set((Array.isArray(o && o.hidden) ? o.hidden : []).map(String).filter(port))].slice(0, 10);
+  Object.keys(src).filter(tileKey).slice(0, 60).forEach(k => { const v = tileName(src[k], 24); if (v) names[k] = v; });
+  const hidden = [...new Set((Array.isArray(o && o.hidden) ? o.hidden : []).map(String).filter(tileKey))].slice(0, 60);
   return { names, hidden };
 }
-export const hdmiOf = d => { try { return cleanHdmi(JSON.parse(d.hdmi || '{}')); } catch { return { names: {}, hidden: [] }; } };
-export function setHdmi(id, o, ip) {
-  const v = cleanHdmi(o), j = JSON.stringify(v);
-  db.prepare('UPDATE devices SET hdmi = ? WHERE id = ?').run(j, +id);
-  if (ip) db.prepare('INSERT INTO hdmi_ip (ip, hdmi, at) VALUES (?, ?, ?) ON CONFLICT(ip) DO UPDATE SET hdmi = excluded.hdmi, at = excluded.at').run(ip, j, Date.now());
+const parse = (j, d) => { try { return JSON.parse(j || '') || d; } catch { return d; } };
+export const tilesOf = d => cleanTiles(parse(d.tiles, {}));
+export const tilesSeenOf = d => parse(d.tiles_seen, []);
+export function setTiles(id, o, ip) {
+  const v = cleanTiles(o), j = JSON.stringify(v);
+  db.prepare('UPDATE devices SET tiles = ? WHERE id = ?').run(j, +id);
+  if (ip) db.prepare('INSERT INTO tiles_ip (ip, tiles, at) VALUES (?, ?, ?) ON CONFLICT(ip) DO UPDATE SET tiles = excluded.tiles, at = excluded.at').run(ip, j, Date.now());
   return v;
+}
+// De tv meldt welke tegels hij heeft (met de naam van de dienst of "HDMI 1").
+export function setTilesSeen(id, list) {
+  const l = (Array.isArray(list) ? list : []).filter(x => x && tileKey(x.key)).slice(0, 60).map(x => ({ key: String(x.key), name: tileName(x.name, 40) || String(x.key) }));
+  db.prepare('UPDATE devices SET tiles_seen = ? WHERE id = ?').run(JSON.stringify(l), +id);
+  return { ok: true };
 }
 
 export function deviceFor(key, ip) {
   if (!key) return null;
-  const d = db.prepare('SELECT id, name, profile, locked, view, channel, hdmi FROM devices WHERE key_hash = ?').get(sha(key));
+  const d = db.prepare('SELECT id, name, profile, locked, view, channel, tiles, last_ip FROM devices WHERE key_hash = ?').get(sha(key));
   if (d) db.prepare('UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?').run(Date.now(), ip, d.id);
   return d || null;
 }
-export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel, hdmi FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked, hdmi: hdmiOf(d) }));
+export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel, tiles, tiles_seen FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked, tiles: tilesOf(d), tiles_seen: tilesSeenOf(d) }));
 export function setDevice(id, o) {
   const cur = db.prepare('SELECT name, profile, locked, view, channel FROM devices WHERE id = ?').get(+id); if (!cur) return;
   const view = ['normaal', 'compact', 'ruim'].includes(o.view) ? o.view : cur.view;
