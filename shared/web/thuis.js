@@ -436,7 +436,9 @@
     return Promise.all([loadApps(), svcReady]).then(function (r) {
       var apps = r[0];
       var l = S.svcList.map(function (s) {
-        var app = apps.filter(function (a) { return a.pkg.toLowerCase().indexOf(s.match) >= 0 || a.label.toLowerCase().indexOf(s.match) >= 0; })[0];
+        // match: één woord, of een lijst in volgorde van voorkeur (YouTube: eerst TizenTube, zonder reclame, dan de gewone app).
+        var app = null;
+        [].concat(s.match).some(function (m) { app = apps.filter(function (a) { return a.pkg.toLowerCase().indexOf(m) >= 0 || a.label.toLowerCase().indexOf(m) >= 0; })[0]; return !!app; });
         return app ? { svc: s, app: app } : null;
       }).filter(Boolean);
       return l.concat(hdmiInputs());

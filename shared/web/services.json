@@ -33,7 +33,7 @@
     {
       "key": "youtube",
       "name": "YouTube",
-      "match": "youtube"
+      "match": ["tizentube", "youtube"]
     },
     {
       "key": "npo",

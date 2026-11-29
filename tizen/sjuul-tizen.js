@@ -65,15 +65,29 @@
       var id = homeId || 'com.samsung.tv.csfs';
       try { tizen.application.launch(id, null, function () { findHome(true); }); return true; } catch (e) { return findHome(true); }
     },
-    // Trailers en YouTube: in de YouTube-app van Samsung.
+    // Trailers en YouTube: in TizenTube (YouTube zonder reclame) als die erop staat, anders de YouTube-app van Samsung.
+    // TizenTube leest 'args' uit de meegegeven gegevens en plakt die achter het adres van YouTube; de gewone app wil 'values'.
     openUrl: function (u) {
-      var m = /[?&]v=([\w-]{6,})/.exec(u || '');
+      var m = /[?&]v=([\w-]{6,})/.exec(u || ''), v = m ? 'v=' + m[1] : '';
       try {
-        var data = m ? [new tizen.ApplicationControlData('PAYLOAD', [JSON.stringify({ values: 'v=' + m[1] })])] : [];
-        tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/view', u, null, null, data), '111299001912');
-      } catch (e) {}
+        if (tizenTube) {
+          var tt = v ? [new tizen.ApplicationControlData('PAYLOAD', [JSON.stringify({ args: v })])] : [];
+          return tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/view', null, null, null, tt), TIZENTUBE, null, function () { youTube(u, v); });
+        }
+        youTube(u, v);
+      } catch (e) { youTube(u, v); }
     }
   };
+
+  function youTube(u, v) {
+    try {
+      var data = v ? [new tizen.ApplicationControlData('PAYLOAD', [JSON.stringify({ values: v })])] : [];
+      tizen.application.launchAppControl(new tizen.ApplicationControl('http://tizen.org/appcontrol/operation/view', u, null, null, data), '111299001912');
+    } catch (e) {}
+  }
+  // TizenTube (los geïnstalleerd, github.com/reisxd/TizenTube): staat hij erop?
+  var TIZENTUBE = 'xvvl3S1TT1.TizenTubeStandalone', tizenTube = false;
+  try { tizen.application.getAppInfo(TIZENTUBE); tizenTube = true; } catch (e) {}
 
   // Id van het Samsung-startscherm op deze tv, opgezocht bij het opstarten.
   var homeId = '';
