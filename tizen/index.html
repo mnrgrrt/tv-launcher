@@ -15,9 +15,14 @@
   #opzet input { background: #222; color: #fff; }
   #opzet button { background: #333; color: #fff; text-align: left; }
   #opzet :focus { border-color: #fff; outline: none; }
+  /* Opstartscherm: staat er meteen (geen scripts, geen netwerk); weg zodra de schermen er zijn. */
+  #splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(1200px 700px at 50% 30%, #13242e 0%, #05070a 70%); color: #fff; font-family: sans-serif; }
+  #splash img { width: 160px; height: 160px; border-radius: 36px; }
+  #splash b { margin-top: 28px; font-size: 44px; font-weight: 600; letter-spacing: .5px; }
 </style>
 </head>
 <body>
+<div id="splash"><img src="icon.png" alt=""><b>Sjuul TV</b></div>
 <!-- Alleen bij de eerste start (of als de server niet bereikbaar is). Daarna komen de schermen van tv-serverr. -->
 <div id="opzet" hidden>
   <h1>Sjuul TV</h1>

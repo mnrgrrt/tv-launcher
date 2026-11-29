@@ -301,6 +301,7 @@
 
   // ---------- opstarten: eerst het adres van tv-serverr, dan de schermen ----------
   function opzet(msg) {
+    var sp = document.getElementById('splash'); if (sp) sp.parentNode.removeChild(sp);
     var o = document.getElementById('opzet'), a = document.getElementById('adres'), b = document.getElementById('verder');
     o.hidden = false; if (msg) document.getElementById('uitleg').textContent = msg;
     if (url()) a.value = url();
@@ -342,6 +343,7 @@
         r[0].forEach(function (t) { var n = document.createElement('style'); n.textContent = t; document.head.appendChild(n); });
         [].forEach.call(doc.body.children, function (n) { if (n.tagName !== 'SCRIPT') document.body.appendChild(document.importNode(n, true)); });
         r[1].forEach(function (t) { var n = document.createElement('script'); n.textContent = t; document.body.appendChild(n); });
+        var sp = document.getElementById('splash'); if (sp) sp.parentNode.removeChild(sp);
         setTimeout(function () { update(have); }, 5000);   // pas als alles staat, dan zit het niemand in de weg
       });
     });

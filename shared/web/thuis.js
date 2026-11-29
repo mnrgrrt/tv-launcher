@@ -602,8 +602,23 @@
   }
 
   // ---------- wie kijkt er ----------
+  // Bij het aanzetten het eerste scherm: los, zonder rijen erachter, zodat het er meteen staat. Achtergrond: één eigen foto
+  // (uit wat de vorige keer bewaard is); die foto is daarna ook de eerste achtergrond van Home. Ondertussen zoekt de tv alvast
+  // zijn apps op, zodat Home na het kiezen meteen compleet is.
+  function startPhoto() {
+    if (!S.firstPhoto) { S.photos = S.photos || K.kept('photos', 6 * 3600e3); var l = S.photos || []; S.firstPhoto = l[Math.floor(Math.random() * l.length)] || null; }
+    return S.firstPhoto;
+  }
+  function whoBg(el, p) {
+    var u = p ? img(p.url).replace(/'/g, '%27') : '';
+    el.style.background = (u ? "linear-gradient(rgba(5,7,10,.45),rgba(5,7,10,.75)),url('" + u + "') center/cover," : '') + 'radial-gradient(1200px 700px at 50% 30%, #13242e 0%, #05070a 70%)';
+  }
   screens.who = function () {
-    var el = h('div', { class: 'screen', style: 'background:radial-gradient(1200px 700px at 50% 30%, #13242e 0%, #05070a 70%)' });
+    var el = h('div', { class: 'screen' }), p = startPhoto();
+    whoBg(el, p);
+    // Nog geen foto's bewaard (eerste keer): ophalen en de foto erin zetten zodra hij er is.
+    if (!p) get('/api/photos').then(function (l) { S.photos = l; K.keep('photos', l); if (el.isConnected) whoBg(el, startPhoto()); }, function () {});
+    matchedApps();
     var box = h('div', { style: 'position:absolute;top:0;right:0;bottom:0;left:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:90px' }, '<h1 style="font-size:64px;font-weight:600">Wie kijkt er?</h1>');
     var row = whoRow(S.profiles.length);
     S.profiles.forEach(function (p) {
@@ -703,6 +718,7 @@
     // Achtergrond op Home: alleen eigen foto's van tv-serverr (album 1, elke keer een andere). Geen fanart van films.
     var photo = null, photoSlide = { photo: function () {
       S.photos = S.photos || K.kept('photos', 6 * 3600e3);
+      if (S.firstPhoto) { photo = S.firstPhoto; S.firstPhoto = null; return Promise.resolve(photo.url); }   // dezelfde als op "Wie kijkt er?"
       return (S.photos ? Promise.resolve(S.photos) : get('/api/photos').then(function (l) { S.photos = l; K.keep('photos', l); return l; }, function () { return []; })).then(function (l) {
         var cand = l.filter(function (p) { return p !== photo; }); photo = cand[Math.floor(Math.random() * cand.length)] || l[0];
         return photo ? photo.url : '';
@@ -1694,8 +1710,8 @@
       if (S.device.profile) setProfile(S.device.profile);                         // standaardprofiel van dit apparaat
       if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
       K.mark('scherm getekend (' + how + ')');
-      if (!S.profile) return go('who', {}, 'root');
-      go('home', {}, 'root'); wakeWho();
+      if (!S.profile || manyProfiles()) return go('who', {}, 'root');   // eerst kiezen, Home daarna
+      go('home', {}, 'root');
     }
     // Verse gegevens over wat er al staat: alleen opnieuw tekenen als er echt iets veranderd is.
     function update(d) {
