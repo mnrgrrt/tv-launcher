@@ -475,7 +475,8 @@
   // Aan de server doorgeven welke tegels deze tv heeft (voor de beheerpagina). Alleen als het veranderd is.
   function reportTiles(l) {
     // Bewaard met K.keep: ontkoppelen wist het, dus een nieuw gekoppelde tv meldt zich opnieuw. Eens per dag sowieso.
-    var list = l.map(function (x) { return { key: x.svc.key, name: x.svc.hdmi || x.svc.name }; }), j = JSON.stringify(list);
+    // Plex heeft geen eigen tegel (zit in Sjuul TV zelf), dus niet in de lijst.
+    var list = l.filter(function (x) { return x.svc.key !== 'plex'; }).map(function (x) { return { key: x.svc.key, name: x.svc.hdmi || x.svc.name }; }), j = JSON.stringify(list);
     if (K.kept('tegels', 864e5) === j) return;
     api('POST', '/api/device/tiles/seen', { list: list }).then(function () { K.keep('tegels', j); }, function () {});
   }
