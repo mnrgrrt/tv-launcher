@@ -23,9 +23,10 @@ import { pipe, target } from './proxy.js';
 import * as hls from './hls.js';
 import { status } from './status.js';
 import * as vpn from './vpn.js';
+import * as screens from './screens.js';
 
 const PORT = +process.env.PORT || 8484;
-const WEB = path.resolve(new URL('../../shared/web', import.meta.url).pathname);
+const WEB = screens.WEB;
 const PUBLIC = path.resolve(new URL('../public', import.meta.url).pathname);
 const VERSION = process.env.THUIS_VERSION || 'dev';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -77,17 +78,22 @@ on('POST', '/api/login', 'open', ({ req, res, b }) => {
 on('POST', '/api/logout', 'open', ({ req, res }) => { auth.logout(req); res.setHeader('Set-Cookie', COOKIE('', 0)); return { ok: true }; });
 
 // Beheer (ingelogd)
-on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSettings(), epg: epg.epgStatus(), devices: auth.devices(), profiles: profiles.list(),
+on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSettings(), epg: epg.epgStatus(), devices: auth.devices(), profiles: profiles.list(), screens: screens.testStatus(),
   users: auth.users(), log: auth.auditLog(), status: await status() }));
 on('POST', '/api/admin/settings', 'admin', ({ b, me }) => { setSettings(b); uncache(''); auth.audit(me.name, 'koppelingen aangepast: ' + Object.keys(b).join(', ')); return { ok: true }; });
 on('POST', '/api/admin/code', 'admin', ({ me }) => { auth.audit(me.name, 'koppelcode aangevraagd'); return { code: auth.newCode(), minutes: 10 }; });
 on('DELETE', '/api/admin/devices/:id', 'admin', async ({ p, me }) => { await vpn.setIp(p.id, '').catch(() => {}); auth.unpair(p.id); auth.audit(me.name, 'tv ontkoppeld #' + p.id); return { ok: true }; });
 on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
   if (b.vpn_ip != null) { await vpn.setIp(p.id, b.vpn_ip); auth.audit(me.name, `vast adres voor land kiezen #${p.id}: ${vpn.goodIp(b.vpn_ip) || 'uit'}`); }
-  else { auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id); }
+  else {
+    auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id + (b.channel != null ? (b.channel === 'test' ? ': testkanaal' : ': gewone schermen') : ''));
+    if (b.channel === 'test') screens.refreshTest();   // meteen de testschermen ophalen
+  }
   return auth.devices();
 });
 on('GET', '/api/admin/vpn', 'admin', () => vpn.test());
+// Schermen voor apparaten die ze zelf bewaren (Samsung-versie). have = de versie die het apparaat al heeft.
+on('GET', '/api/screens', 'device', ({ q, dev }) => screens.bundle(dev.channel, q.get('have')));
 on('POST', '/api/admin/profiles/:id/move', 'admin', ({ p, b }) => { profiles.move(p.id, +b.dir); return profiles.list(); });
 // Plex-profielen (Plex Home) om aan een Sjuul TV-profiel te koppelen. 'hoofd' = het hoofdaccount van de server.
 on('GET', '/api/admin/plex/users', 'admin', async () => (await plex.homeUsers()).map(u => ({ value: u.admin ? 'hoofd' : u.id, name: u.name, pin: u.pin, admin: u.admin })));
@@ -381,6 +387,7 @@ const server = http.createServer(async (req, res) => {
     // Kort adres voor de webversie (iPhone, iPad, browser).
     if (u.pathname === '/web' || u.pathname === '/web/') { res.writeHead(302, { Location: '/app/telefoon.html' }); return res.end(); }
     if (u.pathname.startsWith('/app/') && file(res, WEB, u.pathname.slice(5) || 'index.html')) return;
+    if (u.pathname.startsWith('/app-test/') && file(res, screens.TEST, u.pathname.slice(10) || 'index.html')) return;
     send(res, 404, 'Niet gevonden', 'text/plain; charset=utf-8');
   } catch (e) {
     if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'Fout' });
@@ -391,6 +398,9 @@ server.listen(PORT, () => console.log(`tv-serverr ${VERSION} luistert op poort $
 
 // Catalogus (Plex en IPTV) meteen vullen, dan is de eerste tv die aangaat niet traag.
 setTimeout(() => catalog.warm(), 3000);
+// Testschermen (Samsung op het testkanaal): bij start en elke 10 minuten kijken of er een nieuwe testversie is.
+setTimeout(() => screens.refreshTest(), 20e3);
+setInterval(() => screens.refreshTest(), 10 * 60e3);
 // Gids bij start en elke 6 uur verversen.
 setTimeout(() => epg.refresh(), 5000);
 setInterval(() => epg.refresh(), 6 * 3600e3);

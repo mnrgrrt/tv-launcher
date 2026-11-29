@@ -2,8 +2,9 @@
    - window.Native: koppelen en praten met tv-serverr, apps openen, afspelen;
    - window.SpelerMotor: de Samsung-speler (AVPlay) onder de gedeelde knoppen van speler.js;
    - afstandsbediening: Terug, Afspelen/pauze, kanaal omhoog/omlaag.
-   De schermen zelf (index.html, kern.js, thuis.js, speler.js) zitten in de map app/ van dit pakket,
-   uit dezelfde testversie als de Android-app. Nieuwe versie = opnieuw installeren.
+   De schermen zelf (index.html, kern.js, thuis.js, speler.js) bewaart de tv. Na een installatie zijn dat die uit de map app/
+   van dit pakket. Daarna haalt de schil nieuwe schermen van tv-serverr (gewoon of testkanaal, in te stellen op de beheerpagina)
+   en gebruikt ze bij de volgende start. Alleen een nieuwe schil (dit bestand) vraagt nog om opnieuw installeren.
    Alleen de eigen sleutel van dit apparaat staat hier; alle andere sleutels en wachtwoorden blijven op de server. */
 (function () {
   'use strict';
@@ -296,27 +297,53 @@
     };
     b.onclick = function () { LS.setItem('sjuul.url', clean(a.value)); o.hidden = true; start(); };
   }
-  // Leest app/index.html en laadt de stijlen en scripts in dezelfde volgorde. Native en SpelerMotor staan dan al klaar.
+  // ---------- schermen: bewaard op de tv, op de achtergrond bijwerken ----------
+  // Bij het starten gebruiken we wat er bewaard is, zonder te wachten. Daarna vragen we tv-serverr of er een nieuwere
+  // versie is; die bewaren we voor de volgende start. Nog niets bewaard, of een nieuw pakket geïnstalleerd: de map app/.
+  var SCHERM = 'sjuul.schermen';
+  function wgt() { try { return tizen.application.getAppInfo().version; } catch (e) { return ''; } }
+  function saved() {
+    try { var b = JSON.parse(LS.getItem(SCHERM) || 'null'); if (b && b.wgt === wgt() && b.files && b.files['index.html']) return b; } catch (e) {}
+    return null;
+  }
+  function update(have) {
+    fetch(url() + '/api/screens?have=' + encodeURIComponent(have || ''), { headers: { 'X-Thuis-Key': key() } })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (b) {
+        if (!b.files || !b.files['index.html']) return;   // hebben we al
+        try { LS.setItem(SCHERM, JSON.stringify({ wgt: wgt(), version: b.version, base: b.base, files: b.files })); } catch (e) {}
+      }).catch(function () {});   // server nog zonder /api/screens, of niet gekoppeld: volgende start weer
+  }
+  // Laadt index.html en zet de stijlen en scripts in dezelfde volgorde op de pagina. Native en SpelerMotor staan dan al klaar.
+  // text(naam) geeft de inhoud van een bestand; plaatjes, lettertypes en services.json komen van 'base'.
+  function run(text, base, have) {
+    return text('index.html').then(function (html) {
+      var doc = new DOMParser().parseFromString(html, 'text/html');
+      var css = [].map.call(doc.querySelectorAll('link[rel=stylesheet]'), function (l) { return text(l.getAttribute('href')); });
+      var js = [].map.call(doc.querySelectorAll('script[src]'), function (n) { return text(n.getAttribute('src')); });
+      return Promise.all([Promise.all(css), Promise.all(js)]).then(function (r) {
+        // Pas nu het basisadres zetten (anders zoekt text() hierboven op de verkeerde plek).
+        var bs = document.createElement('base'); bs.href = base; document.head.insertBefore(bs, document.head.firstChild);
+        // Eerst de stijlen: anders worden tegels gemeten voordat ze hun maat hebben.
+        r[0].forEach(function (t) { var n = document.createElement('style'); n.textContent = t; document.head.appendChild(n); });
+        [].forEach.call(doc.body.children, function (n) { if (n.tagName !== 'SCRIPT') document.body.appendChild(document.importNode(n, true)); });
+        r[1].forEach(function (t) { var n = document.createElement('script'); n.textContent = t; document.body.appendChild(n); });
+        setTimeout(function () { update(have); }, 5000);   // pas als alles staat, dan zit het niemand in de weg
+      });
+    });
+  }
   function start() {
     var base = url();
     if (!base) return opzet();
-    fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error(r.status); return loadInputs(); }).then(function () { return fetch('app/index.html'); }).then(function (r) { return r.text(); }).then(function (html) {
-      var doc = new DOMParser().parseFromString(html, 'text/html'), app = '';
-      // Alles in de schermen (scripts, stijlen, services.json) is relatief aan app/, net als op de andere apparaten.
-      var bs = document.createElement('base'); bs.href = 'app/'; document.head.insertBefore(bs, document.head.firstChild);
-      // Eerst de stijlen helemaal laden: anders worden tegels gemeten voordat ze hun maat hebben.
-      var css = [].map.call(doc.querySelectorAll('link[rel=stylesheet]'), function (l) {
-        return new Promise(function (done) { var n = document.createElement('link'); n.rel = 'stylesheet'; n.href = app + l.getAttribute('href'); n.onload = n.onerror = done; document.head.appendChild(n); });
-      });
-      [].forEach.call(doc.body.children, function (n) { if (n.tagName !== 'SCRIPT') document.body.appendChild(document.importNode(n, true)); });
-      var scripts = [].map.call(doc.querySelectorAll('script[src]'), function (s) { return app + s.getAttribute('src'); });
-      Promise.all(css).then(function next() {
-        var s = scripts.shift(); if (!s) return;
-        var n = document.createElement('script'); n.src = s; n.onload = function () { next(); };
-        n.onerror = function () { opzet('Een deel van Sjuul TV ontbreekt in dit pakket. Installeer de testversie opnieuw.'); };
-        document.body.appendChild(n);
-      });
-    }).catch(function () { opzet('tv-serverr is niet bereikbaar op ' + base + '. Klopt het adres?'); });
+    fetch(base + '/api/health').then(function (r) { if (!r.ok) throw new Error(r.status); return loadInputs(); }).then(function () {
+      var b = saved();
+      if (b) return run(function (n) { return n in b.files ? Promise.resolve(b.files[n]) : Promise.reject(new Error(n)); }, base + b.base, b.version);
+      return run(function (n) { return fetch('app/' + n).then(function (r) { if (!r.ok) throw new Error(n); return r.text(); }); }, 'app/', '');
+    }, function () { throw 'server'; }).catch(function (e) {
+      if (e === 'server') return opzet('tv-serverr is niet bereikbaar op ' + base + '. Klopt het adres?');
+      LS.removeItem(SCHERM);   // bewaarde schermen kapot of onvolledig: volgende start weer die uit het pakket
+      opzet('Sjuul TV kon niet starten. Kies Verder om het opnieuw te proberen.');
+    });
   }
   document.addEventListener('DOMContentLoaded', start);
 })();
