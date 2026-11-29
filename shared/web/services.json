@@ -52,6 +52,11 @@
       "match": "odido"
     },
     {
+      "key": "moonlight",
+      "name": "Moonlight",
+      "match": "moonlight"
+    },
+    {
       "key": "plex",
       "name": "Plex",
       "provider": 538,

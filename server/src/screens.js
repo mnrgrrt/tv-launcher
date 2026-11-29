@@ -38,7 +38,7 @@ export async function refreshTest() {
   try {
     const head = { 'User-Agent': 'tv-serverr', Accept: 'application/vnd.github+json' };
     const r = await fetch(RELEASE, { headers: head, signal: AbortSignal.timeout(20e3) });
-    if (!r.ok) throw new Error('GitHub gaf ' + r.status);
+    if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'GitHub-limiet bereikt, straks opnieuw' : 'GitHub gaf ' + r.status);
     const a = ((await r.json()).assets || []).find(x => x.name === ASSET);
     if (!a) throw new Error(`${ASSET} staat niet in de testrelease`);
     const mark = `${a.updated_at} ${a.size}`;
