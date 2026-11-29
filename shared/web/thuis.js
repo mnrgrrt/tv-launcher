@@ -171,6 +171,7 @@
   function openOverlay(el, onclose) {
     closeOverlay();
     overlay = h('div', { class: 'overlay' }); overlay.appendChild(el); overlay._prev = cur; overlay._onclose = onclose;
+    if (cur) cur.classList.remove('focus');   // de tegel erachter niet ook als gekozen laten zien
     $app.appendChild(overlay); root = overlay; cur = null; focus(focusables()[0]);
   }
   function closeOverlay() {
@@ -432,7 +433,8 @@
   function loadApps() { if (S.apps) return Promise.resolve(S.apps); if (!K.can.apps) return Promise.resolve([]); return native('getApps').then(function (t) { S.apps = JSON.parse(t); return S.apps; }); }
   // Diensten waarvan de app op dit apparaat staat, plus HDMI-ingangen waar iets op zit: [{svc, app}]
   function installedServices() {
-    return loadApps().then(function (apps) {
+    return Promise.all([loadApps(), svcReady]).then(function (r) {
+      var apps = r[0];
       var l = S.svcList.map(function (s) {
         var app = apps.filter(function (a) { return a.pkg.toLowerCase().indexOf(s.match) >= 0 || a.label.toLowerCase().indexOf(s.match) >= 0; })[0];
         return app ? { svc: s, app: app } : null;
@@ -576,6 +578,7 @@
     if (!must) d.appendChild(F(h('button', { class: 'btn' }, 'Mijn profiel'), function () { closeOverlay(); go('profile'); }));
     openOverlay(d);
     overlay._sticky = !!must;   // na aanzetten: eerst kiezen, Terug doet dan niets
+    overlay._who = must ? 'must' : 'open';
     var c = d.querySelector('#who-cur'); if (c) focus(c);
   }
 
@@ -647,7 +650,8 @@
     var sc = h('div', { class: 'scroll', style: 'top:0' }), inner = h('div', { class: 'scroll-inner' }); sc.appendChild(inner); el.appendChild(sc);
     // Carrousel: eerst een eigen foto (album 1, elke keer een andere), daarna een paar titels uit Nieuw voor jou.
     var photo = null, photoSlide = { photo: function () {
-      return (S.photos ? Promise.resolve(S.photos) : get('/api/photos').then(function (l) { S.photos = l; return l; }, function () { return []; })).then(function (l) {
+      S.photos = S.photos || K.kept('photos', 6 * 3600e3);
+      return (S.photos ? Promise.resolve(S.photos) : get('/api/photos').then(function (l) { S.photos = l; K.keep('photos', l); return l; }, function () { return []; })).then(function (l) {
         var cand = l.filter(function (p) { return p !== photo; }); photo = cand[Math.floor(Math.random() * cand.length)] || l[0];
         return photo ? photo.url : '';
       });
@@ -659,21 +663,20 @@
     slots.svc.className = 'first';
     var q = 'profile=' + S.profile;
     // Nieuw voor jou: nieuw in Plex en IPTV en wat nu populair is; wat bij jouw smaak past bovenaan.
-    get('/api/foryou?' + q).then(function (d) {
-      var tile = function (o) {
-        return titleTile(o, o.kind, function () { if (o.tmdb) showArt(artOf(o, o.kind)); });
-      };
+    var tile = function (o) { return titleTile(o, o.kind, function () { if (o.tmdb) showArt(artOf(o, o.kind)); }); };
+    quick('foryou:' + S.profile, '/api/foryou?' + q, function (d) { return d.now.concat(d.later); }, [slots.foryou, slots.later], function (d) {
       if (d.now.length) slots.foryou.appendChild(rowSection('Nieuw voor jou', d.now.map(tile), null, true));
       fold([slots.svc, slots.foryou]);
       hb.setSlides([photoSlide].concat(d.now.filter(function (o) { return o.tmdb; }).slice(0, 5).map(function (o) { return slideOf(o, o.kind); })));
       if (d.later.length) slots.later.appendChild(rowSection('Populair, niet bij jou', d.later.map(tile), null, true));
-    }).catch(function (e) { slots.foryou.innerHTML = '<div class="empty">Sjuul TV kan tv-serverr nu niet bereiken. ' + esc(e.message) + '</div>'; });
+      K.mark('Nieuw voor jou');
+    }, function (e) { slots.foryou.innerHTML = '<div class="empty">Sjuul TV kan tv-serverr nu niet bereiken. ' + esc(e.message) + '</div>'; });
     // Favoriet genre van dit profiel (Mijn profiel › Voorkeuren): de beste titels die je kunt kijken.
     var fav = (me().prefs || {}).favGenre;
-    if (fav) get('/api/catalog/movie/browse?' + q + '&genre=' + encodeURIComponent(fav) + '&sort=beste').then(function (r) {
+    if (fav) quick('fav:' + S.profile + ':' + fav, '/api/catalog/movie/browse?' + q + '&genre=' + encodeURIComponent(fav) + '&sort=beste', function (r) { return r.items.slice(0, 30); }, [slots.fav], function (r) {
       var l = r.items.slice(0, 30);
       if (l.length) slots.fav.appendChild(rowSection(fav + ' voor jou', l.map(function (o) { return titleTile(o, 'movie'); }), null, true));
-    }).catch(function () {});
+    });
     // Bovenaan de apps waar je meteen naartoe wilt: tv (Ziggo of Odido) en WithLove eerst, dan de andere diensten.
     installedServices().then(function (l) {
       l = sortServices(l.filter(function (x) { return x.svc.key !== 'plex'; }));
@@ -681,9 +684,24 @@
       if (N && N.samsungHome) tiles.push(samsungHomeTile(showPhoto));   // laatste tegel: terug naar Samsung
       if (tiles.length) slots.svc.appendChild(rowSection('Kijken', tiles));
       fold([slots.svc, slots.foryou]);
+      K.mark('rij Kijken');
     });
     return el;
   };
+  // Een rij die eerst toont wat de vorige keer van de server kwam (hooguit 6 uur oud) en daarna vers ophaalt.
+  // titles(d): de titels erin; zijn die hetzelfde, dan blijft alles staan. Anders opnieuw tekenen, behalve als je er net in zit.
+  // draw(d) vult de slots; die maken we zelf eerst leeg.
+  function quick(key, path, titles, slots, draw, fail) {
+    var sig = function (d) { return titles(d).map(function (o) { return (o.kind || '') + (o.tmdb || o.title); }).join(','); };
+    var had = K.kept(key, 6 * 3600e3), paint = function (d) { slots.forEach(function (el) { el.innerHTML = ''; }); draw(d); };
+    if (had) paint(had);
+    get(path).then(function (d) {
+      K.keep(key, d);
+      if (had && sig(had) === sig(d)) return;
+      if (!slots[0].isConnected || slots.some(function (el) { return cur && el.contains(cur); })) return;
+      paint(d);
+    }, function (e) { if (!had && fail) fail(e); });
+  }
   function liveCats(force) {
     if (S.cats && !force && Date.now() - S.catsAt < 30 * 60e3) return Promise.resolve(S.cats);
     return get('/api/live/categories').then(function (c) { S.cats = c; S.catsAt = Date.now(); return c; });
@@ -1567,7 +1585,7 @@
         var dd = h('div', { class: 'dialog' }, '<h2>Dit apparaat ontkoppelen?</h2><div class="dim" style="font-size:22px">Daarna heb je een nieuwe code van de beheerpagina nodig.</div>');
         var bt = h('div', { style: 'display:flex;gap:16px' });
         bt.appendChild(F(h('button', { class: 'btn' }, 'Nee'), closeOverlay));
-        bt.appendChild(F(h('button', { class: 'btn' }, 'Ja, ontkoppelen'), function () { if (N) N.srvUnpair(); closeOverlay(); go('pair', {}, 'root'); }));
+        bt.appendChild(F(h('button', { class: 'btn' }, 'Ja, ontkoppelen'), function () { K.unpair(); closeOverlay(); go('pair', {}, 'root'); }));
         dd.appendChild(bt); openOverlay(dd);
       });
     } else {
@@ -1601,27 +1619,48 @@
   };
 
   // ---------- opstarten ----------
+  // Meteen tekenen met wat er van de vorige keer bewaard is (profielen, avatars); de server vult daarna aan.
+  // Is er nog niets bewaard (eerste keer), dan wachten we op de server.
+  var svcReady = fetch('services.json').then(function (r) { return r.json(); }).then(function (j) { return j.services; }, function () { return []; })
+    .then(function (l) { S.svcList = l; return l; });
   function boot() {
     var info = N ? JSON.parse(N.srvInfo()) : { paired: true, profile: 0 };
     if (!info.paired) return go('pair', {}, 'root');
     S.profile = info.profile || 0;
-    var svc = fetch('services.json').then(function (r) { return r.json(); }).then(function (j) { return j.services; }, function () { return []; });
-    Promise.all([get('/api/whoami'), get('/api/profiles'), svc]).then(function (r) {
-      S.device = r[0]; S.profiles = r[1]; S.svcList = r[2];
-      S.view = r[0].view || 'normaal'; fit();
-      get('/api/services/logos').then(function (l) { S.logos = l; }, function () {});
+    S.logos = S.logos || K.kept('logos', 7 * 864e5);
+    var st = K.startInfo();
+    function apply(d) {
+      S.device = d.device; S.profiles = d.profiles;
+      S.view = d.device.view || 'normaal'; fit();
+      if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
+    }
+    function show(d, how) {
+      apply(d);
       if (S.device.profile) setProfile(S.device.profile);                         // standaardprofiel van dit apparaat
       if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
+      K.mark('scherm getekend (' + how + ')');
       if (!S.profile) return go('who', {}, 'root');
       go('home', {}, 'root'); wakeWho();
-    }).catch(function (e) {
+    }
+    // Verse gegevens over wat er al staat: alleen opnieuw tekenen als er echt iets veranderd is.
+    function update(d) {
+      if (JSON.stringify(d) === JSON.stringify(st.kept)) return;
+      var had = S.profile; apply(d);
+      if (current && current.name === 'who') return go('who', {}, 'root');
+      if (had && !S.profile) { closeOverlay(); return go('who', {}, 'root'); }
+      if (overlay && overlay._who) { var must = overlay._who === 'must'; closeOverlay(); whoDialog(must); }
+    }
+    st.fresh.then(function (d) { K.mark('profielen van de server'); if (st.kept) update(d); else show(d, 'server'); }).catch(function (e) {
       if (e.message === 'NIET_GEKOPPELD') return;
+      if (st.kept) return toast('tv-serverr is nu niet bereikbaar');
       $app.innerHTML = '<div class="screen"><div style="position:absolute;left:160px;top:300px;width:1200px;display:flex;flex-direction:column;gap:24px"><h1 style="font-size:56px">tv-serverr is niet bereikbaar</h1><div class="dim" style="font-size:26px">' + esc(e.message) + '</div></div></div>';
       var b = F(h('button', { class: 'btn', style: 'position:absolute;left:160px;top:560px' }, 'Opnieuw proberen'), boot);
       $app.firstChild.appendChild(b); root = $app; focus(b);
       var s = F(h('button', { class: 'btn', style: 'position:absolute;left:520px;top:560px' }, 'Android-instellingen'), function () { N && N.openSystem('all'); });
       $app.firstChild.appendChild(s);
     });
+    if (st.kept) show(st.kept, 'bewaard');
+    get('/api/services/logos').then(function (l) { S.logos = l; K.keep('logos', l); }, function () {});
   }
   boot();
 })();

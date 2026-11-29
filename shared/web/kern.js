@@ -35,7 +35,7 @@
     var p = N ? native('srv', method, path, body ? JSON.stringify(body) : '').then(function (t) { return t ? JSON.parse(t) : {}; }) : web(method, path, body);
     return p.catch(onApiError);
   }
-  function onApiError(e) { if (e.message === 'NIET_GEKOPPELD') { if (N) N.srvUnpair(); ui.unpaired(); } throw e; }
+  function onApiError(e) { if (e.message === 'NIET_GEKOPPELD') { if (N) N.srvUnpair(); forget(); ui.unpaired(); } throw e; }
   // Koppelen, ontkoppelen en wat we van dit apparaat weten: via de app, of in de webversie via de server en localStorage.
   var WEBPROF = 'sjuul-profiel';
   function info() {
@@ -44,7 +44,7 @@
     return { paired: true, profile: p, url: location.origin, web: true };   // of het echt gekoppeld is, blijkt bij de eerste vraag aan de server
   }
   function pair(url, code, name) { return N ? native('srvPair', url, code, name) : web('POST', '/api/web/pair', { code: code, name: name }); }
-  function unpair() { if (N) { N.srvUnpair(); return Promise.resolve(); } return web('POST', '/api/web/unpair').catch(function () {}); }
+  function unpair() { forget(); if (N) { N.srvUnpair(); return Promise.resolve(); } return web('POST', '/api/web/unpair').catch(function () {}); }
   var get = function (p) { return api('GET', p); };
   // Plaatjes en streams: serverpaden (met /) via de basis die de app opgeeft; http zo nodig via de app (Android blokkeert het anders).
   var BASE = N ? N.base() : '', HTTPPROXY = N && N.httpProxy ? N.httpProxy() : '';
@@ -57,6 +57,24 @@
   // Wat dit apparaat kan (apps, HDMI-ingangen, schermbeveiliging, systeeminstellingen, inspreken, zelf bijwerken).
   var can = N && N.features ? JSON.parse(N.features()) : {};
   function bg(u) { return u ? "background-image:url('" + img(u).replace(/'/g, '%27') + "')" : ''; }
+
+  // ---------- snel opstarten ----------
+  // Wat de server de vorige keer gaf, bewaren we op het apparaat. Bij het aanzetten tekenen we daar meteen mee,
+  // en de verse gegevens komen er stil overheen. Links naar streams en plaatjes verlopen na 12 uur: houd maxAge daaronder.
+  var KEEP = 'sjuul-bewaard:';
+  function keep(key, v) { try { localStorage.setItem(KEEP + key, JSON.stringify({ at: Date.now(), v: v })); } catch (e) {} }
+  function kept(key, maxAge) {
+    try { var o = JSON.parse(localStorage.getItem(KEEP + key) || 'null'); if (o && Date.now() - o.at < maxAge) return o.v; } catch (e) {}
+    return null;
+  }
+  function forget() { try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf(KEEP) === 0) localStorage.removeItem(k); }); } catch (e) {} }
+  // Wie dit apparaat is en welke profielen er zijn: kept = de vorige keer (of null), fresh = van de server.
+  function startInfo() {
+    var fresh = Promise.all([get('/api/whoami'), get('/api/profiles')]).then(function (r) { var d = { device: r[0], profiles: r[1] }; keep('start', d); return d; });
+    return { kept: kept('start', 7 * 864e5), fresh: fresh };
+  }
+  // Tijdmeting in het logboek (Android: tag ThuisWeb), in ms sinds de pagina begon te laden.
+  function mark(what) { console.warn('Sjuul start: ' + what + ' na ' + Math.round(window.performance ? performance.now() : 0) + ' ms'); }
 
   // ---------- toestand ----------
   var S = { profile: 0, profiles: [], device: null, svcList: [], apps: null, cats: null, ov: {}, art: {}, reminders: {} };
@@ -144,6 +162,7 @@
   function hideCont(c) { return api('POST', '/api/continue/hide', { profile: S.profile, key: c.key }).then(function () { ui.toast('Weggehaald uit Verder kijken'); }, function (e) { ui.toast(e.message); }); }
 
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
+    keep: keep, kept: kept, startInfo: startInfo, mark: mark,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
     playLive: playLive, playCatchup: playCatchup, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont };
 })();

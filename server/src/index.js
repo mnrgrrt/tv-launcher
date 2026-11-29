@@ -389,6 +389,8 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => console.log(`tv-serverr ${VERSION} luistert op poort ${PORT}`));
 
+// Catalogus (Plex en IPTV) meteen vullen, dan is de eerste tv die aangaat niet traag.
+setTimeout(() => catalog.warm(), 3000);
 // Gids bij start en elke 6 uur verversen.
 setTimeout(() => epg.refresh(), 5000);
 setInterval(() => epg.refresh(), 6 * 3600e3);

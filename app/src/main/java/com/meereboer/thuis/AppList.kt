@@ -19,8 +19,13 @@ object AppList {
 
     private data class App(val pkg: String, val label: String, val banner: String, val icon: String)
 
+    /**
+     * Het plaatje van een app tekenen en als PNG inpakken kost op de JBL veel tijd. Daarom bewaren we het per app op schijf
+     * (map cache/banners) en maken we het alleen opnieuw als de app nieuw is of bijgewerkt is (lastUpdateTime).
+     */
     fun load(ctx: Context): JSONArray {
         val pm = ctx.packageManager
+        val dir = java.io.File(ctx.cacheDir, "banners").apply { mkdirs() }
         val seen = HashSet<String>()
         val apps = ArrayList<App>()
         for (cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER, Intent.CATEGORY_LAUNCHER)) {
@@ -29,12 +34,23 @@ object AppList {
                 val pkg = ri.activityInfo.packageName
                 if (pkg == ctx.packageName || !seen.add(pkg)) continue
                 val label = ri.loadLabel(pm).toString()
-                val bannerDrawable = ri.activityInfo.loadBanner(pm) ?: ri.activityInfo.applicationInfo.loadBanner(pm)
-                val banner = bannerDrawable?.let { dataUrl(it, 320, 180) } ?: ""
-                val icon = if (banner.isEmpty()) dataUrl(ri.loadIcon(pm), 128, 128) else ""
+                val stamp = try { pm.getPackageInfo(pkg, 0).lastUpdateTime } catch (_: Exception) { 0L }
+                val file = java.io.File(dir, "$pkg-$stamp.txt")
+                val saved = if (file.exists()) file.readText().split('\n', limit = 2) else null
+                val (banner, icon) = if (saved != null && saved.size == 2) saved[0] to saved[1] else {
+                    val bannerDrawable = ri.activityInfo.loadBanner(pm) ?: ri.activityInfo.applicationInfo.loadBanner(pm)
+                    val b = bannerDrawable?.let { dataUrl(it, 320, 180) } ?: ""
+                    val i = if (b.isEmpty()) dataUrl(ri.loadIcon(pm), 128, 128) else ""
+                    // Oude versies van dit plaatje weg, dan de nieuwe bewaren.
+                    dir.listFiles()?.filter { it.name.startsWith("$pkg-") }?.forEach { it.delete() }
+                    try { file.writeText(b + "\n" + i) } catch (_: Exception) {}
+                    b to i
+                }
                 apps.add(App(pkg, label, banner, icon))
             }
         }
+        // Plaatjes van apps die er niet meer zijn opruimen.
+        dir.listFiles()?.forEach { f -> if (seen.none { f.name.startsWith("$it-") }) f.delete() }
         fun rank(a: App): Int {
             val l = a.label.lowercase()
             val i = order.indexOfFirst { l.contains(it) }

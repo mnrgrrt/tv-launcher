@@ -222,11 +222,12 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; z-index: 20; }
 .dialog { min-width: 760px; max-width: 1200px; border-radius: 28px; background: rgba(36,36,40,.82); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); padding: 52px; display: flex; flex-direction: column; align-items: center; gap: 34px; box-shadow: 0 40px 120px rgba(0,0,0,.6); text-align: center; }
 .dialog h2 { font-size: 44px; }
-.who { display: flex; gap: 56px; justify-content: center; flex-wrap: wrap; }
-.who-item { display: flex; flex-direction: column; align-items: center; gap: 18px; width: 220px; border-radius: 20px; padding: 10px; }
-.who-item img { width: 180px; height: 180px; border-radius: 50%; object-fit: cover; transition: transform .15s var(--ease); }
-.who-item span { font-size: 28px; font-weight: 600; color: var(--ink-2); }
-.who-item.focus img { outline: 6px solid var(--ink); outline-offset: 8px; transform: scale(1.08); }
+.who { display: flex; gap: 48px; justify-content: center; flex-wrap: wrap; }
+.who-item { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 180px; padding: 10px; }
+/* Ronde ring bij focus: een rand met wat ruimte ervoor (padding). Geen outline: die blijft in oudere browsers (JBL, Samsung) vierkant. */
+.who-item img { width: 140px; height: 140px; box-sizing: content-box; padding: 6px; border: 5px solid transparent; border-radius: 50%; object-fit: cover; background-clip: content-box; transition: transform .15s var(--ease), border-color .15s; }
+.who-item span { font-size: 26px; font-weight: 600; color: var(--ink-2); }
+.who-item.focus img { border-color: var(--ink); transform: scale(1.06); }
 .who-item.focus span { color: var(--ink); font-weight: 700; }
 #toast { position: absolute; left: 50%; bottom: 60px; transform: translateX(-50%); padding: 18px 30px; border-radius: 14px; background: rgba(15,20,26,.96); font-size: 24px; z-index: 30; box-shadow: 0 24px 60px rgba(0,0,0,.6); }
 

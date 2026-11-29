@@ -462,14 +462,19 @@
     var srv = info();
     if (!srv.paired) return go('pair', {}, true);
     S.profile = srv.profile || 0;
-    Promise.all([get('/api/whoami'), get('/api/profiles')]).then(function (r) {
-      S.device = r[0]; S.profiles = r[1];
+    // Meteen tekenen met wat de vorige keer bewaard is; de server vult daarna aan.
+    var st = K.startInfo();
+    function show(d, first) {
+      var had = S.profile;
+      S.device = d.device; S.profiles = d.profiles;
       if (S.device.profile && !S.profile) setProfile(S.device.profile);
       if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
       // Telefoon is van één persoon: één keer kiezen wie je bent, daarna meteen naar Home.
-      go(S.profile ? 'home' : 'who', {}, true);
-    }).catch(function (e) {
-      if (e.message === 'NIET_GEKOPPELD') return;
+      if (first || (had && !S.profile)) go(S.profile ? 'home' : 'who', {}, true);
+    }
+    if (st.kept) show(st.kept, true);
+    st.fresh.then(function (d) { show(d, !st.kept); }).catch(function (e) {
+      if (e.message === 'NIET_GEKOPPELD' || st.kept) return;
       $tabs.hidden = true;
       $app.innerHTML = '<div class="top"><h1>Geen verbinding</h1></div><div class="empty">tv-serverr is niet bereikbaar. Ben je onderweg? Zet dan je VPN naar huis aan.<br><br>' + esc(e.message) + '</div>';
       var b = h('button', { class: 'btn main', style: 'margin:0 18px' }, 'Opnieuw proberen'); b.onclick = boot; $app.appendChild(b);
