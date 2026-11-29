@@ -9,6 +9,10 @@ try { db.exec('ALTER TABLE devices ADD COLUMN locked INTEGER DEFAULT 0'); } catc
 try { db.exec('ALTER TABLE devices DROP COLUMN ask'); } catch {}   // was: wanneer "Wie kijkt er?"; nu altijd bij aanzetten
 try { db.exec("ALTER TABLE devices ADD COLUMN view TEXT DEFAULT ''"); } catch {}        // weergave: normaal | compact | ruim ('' = standaard van het apparaat)
 try { db.exec("ALTER TABLE devices ADD COLUMN channel TEXT DEFAULT ''"); } catch {}     // schermen: '' = gewoon (main), 'test' = testkanaal (Samsung-versie)
+try { db.exec("ALTER TABLE devices ADD COLUMN hdmi TEXT DEFAULT ''"); } catch {}        // HDMI per tv: {"names":{"1":"Ziggo"},"hidden":["3"]}
+// Laatste HDMI-instellingen per adres. Wordt de app opnieuw geïnstalleerd, dan koppelt de tv als nieuw apparaat.
+// Komt die van hetzelfde adres (vaste DHCP-reservering), dan krijgt hij zijn namen terug, ook als het oude apparaat al weg is.
+db.exec('CREATE TABLE IF NOT EXISTS hdmi_ip (ip TEXT PRIMARY KEY, hdmi TEXT, at INTEGER)');
 const sha = s => crypto.createHash('sha256').update(s).digest('hex');
 const same = (a, b) => { const x = Buffer.from(a || ''), y = Buffer.from(b || ''); return x.length === y.length && crypto.timingSafeEqual(x, y); };
 
@@ -30,17 +34,34 @@ export function pair(code, name, ip) {
   if (!until || until < Date.now()) { fail(ip); throw Object.assign(new Error('Code onbekend of verlopen'), { status: 403 }); }
   codes.delete(String(code));
   const key = crypto.randomBytes(32).toString('hex');
-  db.prepare('INSERT INTO devices (name, key_hash, created, last_seen, last_ip) VALUES (?, ?, ?, ?, ?)').run(String(name || 'tv').slice(0, 40), sha(key), Date.now(), Date.now(), ip);
+  const hdmi = (db.prepare('SELECT hdmi FROM hdmi_ip WHERE ip = ?').get(ip) || {}).hdmi || '';
+  db.prepare('INSERT INTO devices (name, key_hash, created, last_seen, last_ip, hdmi) VALUES (?, ?, ?, ?, ?, ?)').run(String(name || 'tv').slice(0, 40), sha(key), Date.now(), Date.now(), ip, hdmi);
   return key;
+}
+
+// HDMI-instellingen netjes maken: alleen poortnummers, korte namen. Rare invoer valt weg.
+export function cleanHdmi(o) {
+  const port = k => /^\d{1,2}$/.test(String(k));
+  const names = {}, src = (o && typeof o.names === 'object' && o.names) || {};
+  Object.keys(src).filter(port).slice(0, 10).forEach(k => { const v = String(src[k] || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 24); if (v) names[k] = v; });
+  const hidden = [...new Set((Array.isArray(o && o.hidden) ? o.hidden : []).map(String).filter(port))].slice(0, 10);
+  return { names, hidden };
+}
+export const hdmiOf = d => { try { return cleanHdmi(JSON.parse(d.hdmi || '{}')); } catch { return { names: {}, hidden: [] }; } };
+export function setHdmi(id, o, ip) {
+  const v = cleanHdmi(o), j = JSON.stringify(v);
+  db.prepare('UPDATE devices SET hdmi = ? WHERE id = ?').run(j, +id);
+  if (ip) db.prepare('INSERT INTO hdmi_ip (ip, hdmi, at) VALUES (?, ?, ?) ON CONFLICT(ip) DO UPDATE SET hdmi = excluded.hdmi, at = excluded.at').run(ip, j, Date.now());
+  return v;
 }
 
 export function deviceFor(key, ip) {
   if (!key) return null;
-  const d = db.prepare('SELECT id, name, profile, locked, view, channel FROM devices WHERE key_hash = ?').get(sha(key));
+  const d = db.prepare('SELECT id, name, profile, locked, view, channel, hdmi FROM devices WHERE key_hash = ?').get(sha(key));
   if (d) db.prepare('UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?').run(Date.now(), ip, d.id);
   return d || null;
 }
-export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked }));
+export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel, hdmi FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked, hdmi: hdmiOf(d) }));
 export function setDevice(id, o) {
   const cur = db.prepare('SELECT name, profile, locked, view, channel FROM devices WHERE id = ?').get(+id); if (!cur) return;
   const view = ['normaal', 'compact', 'ruim'].includes(o.view) ? o.view : cur.view;

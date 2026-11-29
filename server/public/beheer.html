@@ -26,6 +26,10 @@ select{padding:7px 8px;border-radius:8px;border:1px solid var(--line);background
 #picker>div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:720px;max-height:82vh;overflow:auto}
 #picker .g{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}#picker img{width:72px;height:72px;border-radius:50%;cursor:pointer;outline:3px solid transparent;outline-offset:3px}
 #picker img:hover{outline-color:var(--acc)}
+nav.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 0;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:5}
+nav.tabs button{margin:0;background:transparent;color:var(--dim);border:1px solid var(--line)}
+nav.tabs button.on{background:var(--acc);color:var(--acctxt);border-color:var(--acc)}
+#app .card[data-tab]{display:none}#app[data-tab=overzicht] .card[data-tab=overzicht],#app[data-tab=apparaten] .card[data-tab=apparaten],#app[data-tab=profielen] .card[data-tab=profielen],#app[data-tab=koppelingen] .card[data-tab=koppelingen],#app[data-tab=beheer] .card[data-tab=beheer]{display:block}
 </style></head><body><main>
 <header><div><h1>tv-serverr</h1><div class="dim" id="ver"></div></div>
 <div class="tools"><button class="ghost" id="theme" title="Dag of nacht"></button><button class="ghost" id="out" hidden>Uitloggen</button></div></header>
@@ -42,38 +46,44 @@ select{padding:7px 8px;border-radius:8px;border:1px solid var(--line);background
  <label>Wachtwoord (minstens 8 tekens)</label><input id="spw" type="password" autocomplete="new-password">
  <button id="sgo">Account aanmaken</button><div class="err" id="serr"></div></div>
 
-<div id="app" hidden>
- <div class="card"><h2>Versie</h2><div class="dim" id="upd"></div>
+<div id="app" hidden data-tab="overzicht">
+ <nav class="tabs" id="tabs"><button data-go="overzicht">Overzicht</button><button data-go="apparaten">Apparaten</button><button data-go="profielen">Profielen en foto's</button><button data-go="koppelingen">Koppelingen</button><button data-go="beheer">Beheerders en logboek</button></nav>
+ <div class="card" data-tab="overzicht"><h2>Versie</h2><div class="dim" id="upd"></div>
   <button class="ghost" id="updgo" style="margin-top:12px">Nu bijwerken</button> <span class="dim" id="updmsg"></span></div>
- <div class="card"><h2>Bronnen</h2><div id="status"></div>
+ <div class="card" data-tab="overzicht"><h2>Bronnen</h2><div id="status"></div>
   <button class="ghost" id="chan" style="margin-top:12px">Zenders en gids nu verversen</button> <span class="dim" id="chanmsg"></span>
   <p class="dim">Nieuwe zenders in Dispatcharr komen vanzelf binnen 6 uur op alle tv's. Met deze knop meteen.</p></div>
- <div class="card"><h2>Tv koppelen</h2><p class="dim">Vraag een code aan en typ die op de tv in. De code is 10 minuten geldig.</p>
+ <div class="card" data-tab="apparaten"><h2>Tv koppelen</h2><p class="dim">Vraag een code aan en typ die op de tv in. De code is 10 minuten geldig.</p>
   <div class="code" id="code"></div><button id="newcode">Nieuwe code</button></div>
- <div class="card"><h2>Gekoppelde apparaten</h2><p class="dim">Standaardprofiel: daarmee start het apparaat meteen. Vast: op dat apparaat kan niet van profiel gewisseld worden. Bij elk aanzetten vraagt Sjuul TV wie er kijkt, behalve op een vast apparaat. Vast adres: alleen invullen als je op dat apparaat een land wilt kunnen kiezen (NordVPN via OPNsense). Schermen: alleen voor de Samsung-versie. Die haalt nieuwe schermen zelf op en gebruikt ze bij de volgende start; met Testkanaal krijgt hij de laatste testversie.</p><div id="devices"></div><div class="dim" id="screens" style="margin-top:8px"></div></div>
- <div class="card"><h2>Eigen foto's</h2><p class="dim">Drie albums voor de schermbeveiliging. Album 1 staat ook bovenaan Home. Liggende foto's werken het best; de pagina verkleint ze zelf.</p>
+ <div class="card" data-tab="apparaten"><h2>Gekoppelde apparaten</h2><p class="dim">Standaardprofiel: daarmee start het apparaat meteen. Vast: op dat apparaat kan niet van profiel gewisseld worden. Bij elk aanzetten vraagt Sjuul TV wie er kijkt, behalve op een vast apparaat. Vast adres: alleen invullen als je op dat apparaat een land wilt kunnen kiezen (NordVPN via OPNsense). HDMI-namen stel je op de tv zelf in (Profiel, apps, Naam); ze worden per tv hier bewaard en komen terug na opnieuw installeren. Schermen: alleen voor de Samsung-versie. Die haalt nieuwe schermen zelf op en gebruikt ze bij de volgende start; met Testkanaal krijgt hij de laatste testversie.</p><div id="devices"></div><div class="dim" id="screens" style="margin-top:8px"></div></div>
+ <div class="card" data-tab="profielen"><h2>Eigen foto's</h2><p class="dim">Drie albums voor de schermbeveiliging. Album 1 staat ook bovenaan Home. Liggende foto's werken het best; de pagina verkleint ze zelf.</p>
   <div class="row" style="justify-content:flex-start;gap:8px"><button class="ghost" data-album="1">Album 1</button><button class="ghost" data-album="2">Album 2</button><button class="ghost" data-album="3">Album 3</button></div>
   <div id="photos" style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0"></div>
   <div class="row"><button class="ghost" id="phadd">Foto's toevoegen</button></div>
   <input type="file" id="phfile" accept="image/*" multiple hidden></div>
- <div class="card"><h2>Profielen</h2><div id="profiles"></div>
+ <div class="card" data-tab="profielen"><h2>Profielen</h2><div id="profiles"></div>
   <div class="grid"><div><label>Naam</label><input id="pname"></div><div><label>Kleur</label><input id="pcolor" value="#3DDBB0"></div></div>
   <label><input type="checkbox" id="padmin"> Mag alles verwijderen en goedkeuren</label><button id="padd">Profiel toevoegen</button></div>
- <div class="card"><h2>Koppelingen</h2><p class="dim">Velden met •••• zijn ingesteld. Laat leeg om niets te veranderen.</p><div class="grid" id="settings"></div>
+ <div class="card" data-tab="koppelingen"><h2>Koppelingen</h2><p class="dim">Velden met •••• zijn ingesteld. Laat leeg om niets te veranderen.</p><div class="grid" id="settings"></div>
   <button id="save">Opslaan</button> <span class="dim" id="saved"></span>
   <button class="ghost" id="fanarttest" style="margin-left:12px">fanart.tv-sleutel testen</button> <span class="dim" id="fanartmsg"></span></div>
- <div class="card"><h2>Gids</h2><div class="dim" id="epg"></div></div>
- <div class="card"><h2>Beheerders</h2><div id="users"></div>
+ <div class="card" data-tab="overzicht"><h2>Gids</h2><div class="dim" id="epg"></div></div>
+ <div class="card" data-tab="beheer"><h2>Beheerders</h2><div id="users"></div>
   <div class="grid"><div><label>Naam</label><input id="uname" autocomplete="off"></div><div><label>Wachtwoord</label><input id="upw" type="password" autocomplete="new-password"></div></div>
   <button id="uadd">Beheerder toevoegen</button><div class="err" id="uerr"></div>
   <h2 style="margin-top:18px">Eigen wachtwoord wijzigen</h2>
   <div class="grid"><div><label>Huidig</label><input id="pwold" type="password" autocomplete="current-password"></div><div><label>Nieuw</label><input id="pwnew" type="password" autocomplete="new-password"></div></div>
   <button id="pwgo">Wijzigen</button><div class="err" id="pwerr"></div></div>
- <div class="card"><h2>Logboek</h2><div id="log"></div></div>
+ <div class="card" data-tab="beheer"><h2>Logboek</h2><div id="log"></div></div>
 </div>
 <div id="picker" hidden><div><h2 id="pkt">Kies een avatar</h2><div id="pkg"></div><p class="dim" id="pkc"></p><button class="ghost" id="pkx">Sluiten</button></div></div><input type="file" id="photo" accept="image/jpeg,image/png,image/webp" hidden><input type="file" id="hist" accept=".csv,text/csv" hidden>
 <script>
 const $=id=>document.getElementById(id);
+// Tabbladen: één onderwerp tegelijk; het gekozen tabblad staat in het adres (#apparaten enz.).
+const TABS=['overzicht','apparaten','profielen','koppelingen','beheer'];
+function tab(t){if(!TABS.includes(t))t='overzicht';$('app').dataset.tab=t;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.go===t));if(location.hash!=='#'+t)history.replaceState(null,'','#'+t)}
+$('tabs').addEventListener('click',e=>{const b=e.target.closest('button[data-go]');if(b)tab(b.dataset.go)});
+addEventListener('hashchange',()=>tab(location.hash.slice(1)));tab(location.hash.slice(1));
 const F={server:'Dispatcharr-adres',user:'Dispatcharr-gebruiker',pass:'Dispatcharr-wachtwoord (XC)',format:'Streamformaat (ts/m3u8)',tmdbToken:'TMDB-sleutel',
 plexUrl:'Plex-adres',plexToken:'Plex-token',osKey:'OpenSubtitles-sleutel',osUser:'OpenSubtitles-gebruiker',osPass:'OpenSubtitles-wachtwoord',
 radarrUrl:'Radarr-adres',radarrKey:'Radarr-sleutel',sonarrUrl:'Sonarr-adres',sonarrKey:'Sonarr-sleutel',categories:'Zenderregels (url)',haWebhook:'HA-webhook',
@@ -108,11 +118,14 @@ function plexSel(p){const cur=p.plex_user||'',none=p.id===1?'Plex: hoofdaccount 
  const opts=(PLEX||[]).map(u=>`<option value="${esc(u.value)}" ${u.value===cur?'selected':''}>Plex: ${esc(u.name)}${u.admin?' (hoofdaccount)':''}${u.pin?' 🔒':''}</option>`);
  if(cur&&!(PLEX||[]).some(u=>u.value===cur))opts.push(`<option value="${esc(cur)}" selected>Plex: ${esc(p.plex_name||'?')}</option>`);
  return `<select data-plexsel="${p.id}" style="margin-left:10px" title="Plex-profiel: verder kijken en gezien komen dan uit dat profiel in Plex"><option value="">${none}</option>${opts.join('')}</select>`}
+// HDMI van deze tv in één regel: "HDMI 1 Ziggo · HDMI 3 verborgen".
+function hdmiTxt(c){if(!c)return'';const n=c.names||{},hid=c.hidden||[],ports=[...new Set([...Object.keys(n),...hid])].sort((a,b)=>a-b);
+ return ports.length?'<br>'+ports.map(p=>'HDMI '+esc(p)+(n[p]?' '+esc(n[p]):'')+(hid.includes(p)?' (verborgen)':'')).join(' · '):''}
 async function load(){upd().catch(()=>{});const d=await api('GET','/api/admin/settings');show('app');
  if(PLEX===null)PLEX=await api('GET','/api/admin/plex/users').catch(()=>[]);
  $('status').innerHTML=Object.entries(d.status.sources).map(([k,v])=>`<div class="row"><div><span class="dot ${v.ok?'ok':'bad'}"></span>${esc(NAMES[k]||k)}</div><div class="dim">${v.ok?'bereikbaar':esc(v.error)}</div></div>`).join('');
  PROF=d.profiles;
- $('devices').innerHTML=d.devices.map(x=>`<div class="row"><div>${esc(x.name)}<div class="dim">laatst ${when(x.last_seen)} · ${esc(x.last_ip)}${x.vpn_ip?' · '+(x.vpn?'via VPN':'Nederland'):''}</div></div><div class="acts">
+ $('devices').innerHTML=d.devices.map(x=>`<div class="row"><div>${esc(x.name)}<div class="dim">laatst ${when(x.last_seen)} · ${esc(x.last_ip)}${x.vpn_ip?' · '+(x.vpn?'via VPN':'Nederland'):''}${hdmiTxt(x.hdmi)}</div></div><div class="acts">
   <select data-dev="${x.id}" data-f="profile"><option value="0">Geen standaardprofiel</option>${d.profiles.map(p=>`<option value="${p.id}" ${p.id===x.profile?'selected':''}>${esc(p.name)}</option>`).join('')}</select>
   <label style="margin:0;display:flex;align-items:center;gap:4px"><input type="checkbox" data-dev="${x.id}" data-f="locked" ${x.locked?'checked':''} ${x.profile?'':'disabled'}> Vast</label>
   <select data-dev="${x.id}" data-f="channel" title="Welke schermen dit apparaat ophaalt (alleen de Samsung-versie)"><option value="">Gewone schermen</option><option value="test" ${x.channel==='test'?'selected':''}>Testkanaal</option></select>

@@ -129,7 +129,9 @@ on('POST', '/api/admin/update', 'admin', ({ me }) => { fs.writeFileSync(FLAG, St
 on('GET', '/api/admin/status', 'admin', () => status(true));
 
 // Gekoppelde tv's
-on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '' }));
+on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', hdmi: auth.hdmiOf(dev) }));
+// HDMI-namen en verborgen ingangen van deze tv (mag ook als het apparaat vastgezet is: dat gaat over profielen).
+on('POST', '/api/device/hdmi', 'device', ({ req, dev, b }) => auth.setHdmi(dev.id, b, ipOf(req)));
 // Op de tv zelf: standaardprofiel en vraag-instelling kiezen, behalve als het apparaat vastgezet is.
 on('POST', '/api/device', 'device', ({ dev, b }) => {
   // Weergave mag altijd; profiel en vragen alleen als het apparaat niet vastgezet is.

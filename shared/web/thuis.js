@@ -445,19 +445,32 @@
     });
   }
   // HDMI: sleutel per poort (blijft gelijk, ook als het apparaat een andere naam doorgeeft).
-  // Een eigen naam (bijv. "Formuler") hoort bij dit apparaat en staat daarom op het apparaat zelf.
-  function hdmiNames() { try { return JSON.parse(localStorage.getItem('thuis-hdmi-namen') || '{}'); } catch (e) { return {}; } }
-  // Verborgen ingangen (bijvoorbeeld een soundbar): ook per apparaat.
-  function hdmiHidden() { try { return JSON.parse(localStorage.getItem('thuis-hdmi-verborgen') || '[]'); } catch (e) { return []; } }
+  // Namen en verborgen ingangen horen bij deze tv en staan op tv-serverr (per apparaat), zodat ze een nieuwe installatie overleven.
+  function hdmiConf() { var c = (S.device && S.device.hdmi) || {}; return { names: c.names || {}, hidden: c.hidden || [] }; }
+  function hdmiNames() { return hdmiConf().names; }
+  function hdmiHidden() { return hdmiConf().hidden; }
+  function saveHdmi(c, done) {
+    if (S.device) S.device.hdmi = c;
+    api('POST', '/api/device/hdmi', c).then(function (v) { if (S.device) S.device.hdmi = v; done && done(); }, function () { toast('Opslaan lukte niet'); done && done(); });
+  }
+  // Eenmalig: namen die nog op de tv zelf stonden (oude versie) naar de server zetten en daarna van de tv halen.
+  function moveOldHdmi() {
+    var n = {}, hid = [];
+    try { n = JSON.parse(localStorage.getItem('thuis-hdmi-namen') || '{}'); hid = JSON.parse(localStorage.getItem('thuis-hdmi-verborgen') || '[]'); } catch (e) {}
+    if (!Object.keys(n).length && !hid.length) return;
+    var c = hdmiConf();
+    if (!Object.keys(c.names).length && !c.hidden.length) saveHdmi({ names: n, hidden: hid });
+    try { localStorage.removeItem('thuis-hdmi-namen'); localStorage.removeItem('thuis-hdmi-verborgen'); } catch (e) {}
+  }
   function hdmiInputs() {
     var l = [], names = hdmiNames(), hidden = hdmiHidden(); try { l = K.can.inputs ? JSON.parse(N.getInputs()) : []; } catch (e) {}
     return l.filter(function (i) { return hidden.indexOf(String(i.port)) < 0; }).map(function (i) { return { svc: { key: 'hdmi:' + i.port, name: names[i.port] || i.label, hdmi: i.label }, app: { input: i.id } }; });
   }
   function renameHdmi(x, done) {
-    var port = x.svc.key.slice(5), names = hdmiNames(), name = names[port] || '';
+    var port = x.svc.key.slice(5), c = hdmiConf(), names = c.names, name = names[port] || '';
     var d = h('div', { class: 'dialog' }, '<h2>Naam voor ' + esc(x.svc.hdmi) + '</h2>'), field = h('div', { class: 'field', style: 'width:560px;height:64px;font-size:28px' });
     var paint = function () { field.textContent = name || ' '; };
-    var save = function (v) { if (v) names[port] = v; else delete names[port]; try { localStorage.setItem('thuis-hdmi-namen', JSON.stringify(names)); } catch (e) {} closeOverlay(); done(); };
+    var save = function (v) { if (v) names[port] = v; else delete names[port]; closeOverlay(); saveHdmi(c, done); };
     d.appendChild(field);
     d.appendChild(keyboard('abcdefghijklmnopqrstuvwxyz1234567890', function (c) {
       if (c === '⌫') name = name.slice(0, -1); else if (name.length < 24) name += c === '␣' ? ' ' : (!name || name.slice(-1) === ' ' ? c.toUpperCase() : c);
@@ -467,7 +480,7 @@
     bt.appendChild(F(h('button', { class: 'btn' }, 'Opslaan'), function () { save(name.trim()); }));
     bt.appendChild(F(h('button', { class: 'btn' }, 'Standaardnaam'), function () { save(''); }));
     bt.appendChild(F(h('button', { class: 'btn' }, 'Verbergen'), function () {
-      var hid = hdmiHidden(); hid.push(port); try { localStorage.setItem('thuis-hdmi-verborgen', JSON.stringify(hid)); } catch (e) {} closeOverlay(); done();
+      if (c.hidden.indexOf(port) < 0) c.hidden.push(port); closeOverlay(); saveHdmi(c, done);
     }));
     d.appendChild(bt); paint(); openOverlay(d);
   }
@@ -1566,7 +1579,7 @@
         row('Apps', 'Bijwerken, opslag, gegevens wissen', function () { N.openSystem('apps'); });
       }
       if (K.can.apps) row('Alle apps', 'Ook apps zonder tegel op het startscherm', function () { go('apps'); });
-      if (hdmiHidden().length) row('Verborgen HDMI-ingangen weer tonen', 'HDMI ' + hdmiHidden().join(', '), function () { try { localStorage.removeItem('thuis-hdmi-verborgen'); } catch (e) {} a._focus = null; go('settings', a, true); });
+      if (hdmiHidden().length) row('Verborgen HDMI-ingangen weer tonen', 'HDMI ' + hdmiHidden().join(', '), function () { var c = hdmiConf(); c.hidden = []; saveHdmi(c, function () { a._focus = null; go('settings', a, true); }); });
       if (K.can.system) row('Geavanceerd: ander startscherm kiezen', 'Alleen voor noodgevallen', function () { N.openSystem('home'); });
     } else if (tab === 'profile') {
       main.appendChild(h('h2', { style: 'font-size:36px;margin-bottom:10px' }, 'Profiel op dit apparaat'));
@@ -1632,7 +1645,7 @@
     S.logos = S.logos || K.kept('logos', 7 * 864e5);
     var st = K.startInfo();
     function apply(d) {
-      S.device = d.device; S.profiles = d.profiles;
+      S.device = d.device; S.profiles = d.profiles; moveOldHdmi();
       S.view = d.device.view || 'normaal'; fit();
       if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
     }
