@@ -26,7 +26,8 @@ class GuideView(context: Context) : View(context) {
     var row = 0
         private set
     private var prog = 0
-    private var focusTime = System.currentTimeMillis()
+    /** Tijdvak voor omhoog/omlaag: null = wat nu loopt; anders begin en eind van het programma waar je met links/rechts heen ging. */
+    private var at: LongArray? = null
     private var winStart = 0L
     private val winSpan = 150 * 60_000L
     private var topRow = 0
@@ -34,12 +35,16 @@ class GuideView(context: Context) : View(context) {
     private val clock = SimpleDateFormat("HH:mm", Locale("nl", "NL"))
     private val bg = Paint().apply { color = 0xF20A0D12.toInt() }
     private val block = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B212B.toInt() }
-    private val blockNow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF232C3A.toInt() }
+    private val blockNow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF2A3140.toInt() }
+    // Voorbij: terug te kijken zit tussen nu en straks in, niet meer te zien is bijna zwart (zoals op Home)
+    private val blockBack = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF222833.toInt() }
+    private val blockPast = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0D11.toInt() }
     private val blockFocus = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val rowFocus = Paint().apply { color = 0x1FFFFFFF }
     private val nowLine = Paint().apply { color = 0xFFFF4B4B.toInt(); strokeWidth = 4f }
     private val txt = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
     private val dim = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB3FFFFFF.toInt() }
+    private val dimPast = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x66FFFFFF.toInt() }
 
     /** Waar het lopende beeld komt (rechtsboven), in pixels van deze view. */
     fun previewRect(w: Int, h: Int): RectF {
@@ -50,8 +55,9 @@ class GuideView(context: Context) : View(context) {
 
     fun start(index: Int) {
         row = index.coerceIn(0, (channels.size - 1).coerceAtLeast(0))
-        focusTime = System.currentTimeMillis()
-        winStart = focusTime - (focusTime % (30 * 60_000L))
+        val now = System.currentTimeMillis()
+        at = null
+        winStart = now - (now % (30 * 60_000L))
         prog = 0
         snapProg()
         invalidate()
@@ -59,12 +65,21 @@ class GuideView(context: Context) : View(context) {
 
     private fun progs(r: Int): List<Programme> = channels.getOrNull(r)?.let { epg[it.id] } ?: emptyList()
 
-    /** Kies in de huidige rij het programma dat op focusTime loopt (of het eerste daarna). */
+    /**
+     * Kies in de huidige rij een programma, net als K.gidsKies in kern.js:
+     * zonder tijdvak wat nu loopt, anders het programma dat het meest met het tijdvak overlapt (bij een gat het dichtstbij).
+     */
     private fun snapProg() {
         val list = progs(row)
         if (list.isEmpty()) { prog = 0; return }
-        val i = list.indexOfFirst { it.end > focusTime }
-        prog = if (i < 0) list.size - 1 else i
+        val a = at
+        if (a == null) {
+            val now = System.currentTimeMillis()
+            val i = list.indexOfFirst { it.end > now }
+            prog = if (i < 0) list.size - 1 else i
+        } else {
+            prog = list.indices.maxByOrNull { k -> minOf(list[k].end, a[1]) - maxOf(list[k].start, a[0]) } ?: 0
+        }
     }
 
     fun selectedProgramme(): Programme? = progs(row).getOrNull(prog)
@@ -80,10 +95,10 @@ class GuideView(context: Context) : View(context) {
             if (list.isNotEmpty()) {
                 prog = (prog + dProg).coerceIn(0, list.size - 1)
                 val p = list[prog]
-                focusTime = p.start + 1
+                val now = System.currentTimeMillis()
+                at = if (now in p.start until p.end) null else longArrayOf(p.start, p.end)
                 if (p.start >= winStart + winSpan - 30 * 60_000L) winStart = p.start - 30 * 60_000L
                 if (p.start < winStart) winStart = p.start - (p.start % (30 * 60_000L))
-                focusTime = p.start + 1
             }
         }
         invalidate()
@@ -165,9 +180,17 @@ class GuideView(context: Context) : View(context) {
                 val x2 = gx + ((minOf(pr.end, winStart + winSpan) - winStart).toFloat() / winSpan * gw)
                 val rect = RectF(x1 + 3f, y + 5f, x2 - 3f, y + rowH - 5f)
                 val focused = r == row && k == prog
-                val now = System.currentTimeMillis() in pr.start until pr.end
-                c.drawRoundRect(rect, 10f, 10f, if (focused) blockFocus else if (now) blockNow else block)
-                val tp = if (focused) TextPaint(txt).apply { color = 0xFF05070A.toInt() } else txt
+                val nowMs = System.currentTimeMillis()
+                val now = nowMs in pr.start until pr.end
+                val gone = pr.end <= nowMs
+                c.drawRoundRect(rect, 10f, 10f, when {
+                    focused -> blockFocus
+                    now -> blockNow
+                    gone && pr.archive -> blockBack
+                    gone -> blockPast
+                    else -> block
+                })
+                val tp = if (focused) TextPaint(txt).apply { color = 0xFF05070A.toInt() } else if (gone && !pr.archive) dimPast.apply { typeface = txt.typeface } else txt
                 tp.textSize = h * 0.025f
                 val avail = rect.width() - 24f
                 if (avail > 30f) {

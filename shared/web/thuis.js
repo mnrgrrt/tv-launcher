@@ -800,13 +800,15 @@
     el.appendChild(art); el.appendChild(pills); el.appendChild(info); el.appendChild(guide);
     el.appendChild(h('div', { class: 'hint' }, '<span><span class="kbd">↑ ↓</span>zender</span><span><span class="kbd">← →</span>tijd</span><span><span class="kbd">OK</span>kijken, terugkijken of herinnering</span><span>↺ = terugkijken kan</span>'));
     // Vers binnen via de bovenbalk: focus op de categorieën, zodat je meteen naar Sport of ESPN kunt.
-    var fresh = !args.st, st = args.st || (args.st = { cat: null, from: 0, row: 0 });
+    var fresh = !args.st, st = args.st || (args.st = { cat: null, from: 0, row: 0, at: null });
+    var toGuide = null;   // omlaag vanaf categorie of dag: bovenste zender, volgens dezelfde regel als in de gids
     liveCats().then(function (cats) {
       var shown = cats.filter(function (c) { return c.channels.length; });
       if (!st.cat) st.cat = (shown.filter(function (c) { return c.id !== 'alle' && !c.parent; })[0] || shown[0] || {}).id;
       var row = h('div', { class: 'row', style: 'padding:0;gap:10px' });
       shown.forEach(function (c) {
-        row.appendChild(F(h('button', { class: 'pill' + (c.id === st.cat ? ' on' : '') }, esc(c.name)), function () { st.cat = c.id; st.from = 0; st.row = 0; go('live', args, true); }, { group: 'cats',
+        row.appendChild(F(h('button', { class: 'pill' + (c.id === st.cat ? ' on' : '') }, esc(c.name)), function () { st.cat = c.id; st.from = 0; st.row = 0; st.at = null; go('live', args, true); }, { group: 'cats',
+          move: function (dir) { if (dir === 'down' && toGuide) { toGuide(); return true; } },
           focus: function () { setArt('', ''); info.innerHTML = '<span class="kicker">Categorie</span><h2>' + esc(c.name) + '</h2><div class="dim" style="font-size:22px">' + c.channels.length + (c.channels.length === 1 ? ' zender' : ' zenders') + (c.id === st.cat ? ' · nu in beeld' : ' · OK: deze zenders in de gids') + '</div>'; } }));
       });
       pills.appendChild(row);
@@ -821,8 +823,12 @@
       for (var k = -7; k <= 7; k++) (function (k) {
         var day = t0.getTime() + k * 864e5, b = F(h('button', { class: 'pill' + (day === curDay.getTime() ? ' on' : '') }, esc(dayName(day + 12 * 36e5))), function () {
           // Zelfde tijdstip op die dag; vandaag gewoon vanaf nu.
-          var tod = st.from - new Date(st.from).setHours(0, 0, 0, 0);
-          st.from = k === 0 ? 0 : day + tod; st.row = 0; closeOverlay(); go('live', args, true);
+          var tod = st.from - new Date(st.from).setHours(0, 0, 0, 0), old = st.from;
+          st.from = k === 0 ? 0 : day + tod; st.row = 0;
+          // Het tijdvak schuift mee naar die dag; vandaag weer wat nu loopt.
+          var d = st.from - old, n = Date.now();
+          st.at = k === 0 ? null : st.at ? { s: st.at.s + d, e: st.at.e + d } : { s: n + d, e: n + d + 60000 };
+          closeOverlay(); go('live', args, true);
         });
         if (day === curDay.getTime()) b.id = 'day-cur';
         box.appendChild(b);
@@ -837,7 +843,8 @@
       // Kop: de dag boven de zenders, de tijden boven het rooster.
       var head = h('div', { class: 'g-head' }), times = h('div', { class: 'g-times' });
       // De dag is een knop: kies gisteren, morgen of een andere dag (een week terug, een week vooruit).
-      var dayBtn = F(h('button', { class: 'g-day pill', id: 'g-day' }, esc(dayName(from + 60 * 60000)) + ' ▾'), function () { pickDay(); }, { group: 'day' });
+      var dayBtn = F(h('button', { class: 'g-day pill', id: 'g-day' }, esc(dayName(from + 60 * 60000)) + ' ▾'), function () { pickDay(); }, { group: 'day',
+        move: function (dir) { if (dir === 'down' && toGuide) { toGuide(); return true; } } });
       head.appendChild(dayBtn);
       for (var t = from; t < to; t += 30 * 60000) times.appendChild(h('span', { style: 'left:' + x(t) + 'px' }, clock(t)));
       head.appendChild(times); guide.appendChild(head);
@@ -846,6 +853,14 @@
       var ROWH = document.body.classList.contains('view-groot') ? 54 : 62;   // moet gelijk zijn aan .g-row (hoogte + marge)
       var scrollTo = function (i) { var vis = Math.max(3, Math.floor(clip.clientHeight / ROWH)), top = Math.max(0, Math.min(i - Math.floor(vis / 2), chans.length - vis)); body.style.transform = 'translateY(' + (-top * ROWH) + 'px)'; };
       var chans = cat.channels.slice(0, 120);
+      // Per zender de programma-knoppen, voor omhoog/omlaag op tijd (K.gidsKies) i.p.v. op wat er toevallig recht onder staat.
+      var lines = [], vert = false;
+      function pickRow(j) {
+        var tl = lines[j]; if (!tl) return false;
+        var real = tl.filter(function (x) { return !x.p.none; });
+        var k = K.gidsKies(real.map(function (x) { return x.p; }), st.at || null, Date.now());
+        vert = true; focus(k < 0 ? tl[0].b : real[k].b); vert = false; return true;
+      }
       get('/api/live/guide?ids=' + chans.map(function (c) { return c.id; }).join(',') + '&from=' + from + '&to=' + to).then(function (g) {
         var byId = {}; g.forEach(function (r) { byId[r.id] = r; });
         chans.forEach(function (ch, i) {
@@ -860,6 +875,7 @@
             var b = h('button', { class: 'g-p' + (p.none ? ' none' : canBack ? ' back' : past ? ' past' : live ? ' now' : ''), style: 'left:' + left + 'px;width:' + (right - left - 6) + 'px' },
               (canBack ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true" style="flex:none"><path d="M3 12a9 9 0 1 0 3-6.7"></path><path d="M3 4v5h5"></path></svg>' : '') +
               (S.reminders[ch.id + ':' + p.start] ? '⏰ ' : '') + '<span>' + esc(p.title) + '</span>');
+            (lines[i] = lines[i] || []).push({ b: b, p: p });
             F(b, function () {
               if (live || p.none) playLive(cat.id, ch);
               else if (canBack) playCatchup(ch, p, cat.id);
@@ -868,26 +884,32 @@
             }, { group: 'g' + i, long: function () { progDialog(ch, p, cat.id, live, canBack, past); },
               focus: function () {
                 st.row = i; scrollTo(i); setArt(p.img, ch.icon);
+                // Met links/rechts (of bij openen) wordt dit het tijdvak voor omhoog/omlaag. Loopt het nu: gewoon "nu" volgen.
+                var n = Date.now();
+                if (!vert && !p.none) st.at = p.start <= n && p.end > n ? null : { s: p.start, e: p.end };
                 info.innerHTML = '<span class="kicker">' + esc(ch.name) + (p.none ? '' : ' · ' + clock(p.start) + '–' + clock(p.end) + (live ? ' · NU' : past ? ' · AFGELOPEN' : '')) + '</span>' +
                   '<h2>' + esc(p.none ? ch.name : p.title) + '</h2><p class="desc">' + esc(p.desc || p.cat || '') + '</p>' +
                   '<div class="dim" style="font-size:20px">' + (live ? 'OK: kijken' : canBack ? 'OK: terugkijken vanaf het begin' : past ? 'Kan niet meer teruggekeken worden' : 'OK: herinnering ' + (S.reminders[ch.id + ':' + p.start] ? 'weghalen' : 'zetten')) + '</div>';
               },
-              // Voorbij de rand van het tijdvak: een uur verschuiven.
               move: function (dir) {
-                // Omhoog vanaf de bovenste zender: naar de categorie die nu in beeld is.
+                // Omhoog vanaf de bovenste zender: naar de dag (en daarboven de categorieën).
                 if (dir === 'up' && i === 0) { focus(dayBtn); return true; }
-                var r2 = b.getBoundingClientRect(), lineR = line.getBoundingClientRect();
-                if (dir === 'right' && r2.right >= lineR.right - 10 && b === line.lastElementChild) { st.from += 60 * 60000; go('live', args, true); return true; }
-                if (dir === 'left' && r2.left <= lineR.left + 10 && b === line.firstElementChild) { st.from -= 60 * 60000; go('live', args, true); return true; }
+                // Andere zender: wat nu loopt, of hetzelfde tijdvak als waar je met links/rechts heen ging.
+                if (dir === 'up' || dir === 'down') { pickRow(i + (dir === 'down' ? 1 : -1)); return true; }
+                // Laatste (of eerste) programma in beeld: loopt het door tot de rand, dan een uur verder (of terug).
+                // Daarna de focus op het programma ernaast (het tijdvak net na of net voor dit programma).
+                if (dir === 'right' && p.end >= to && b === lines[i][lines[i].length - 1].b) { st.from += 60 * 60000; st.at = { s: p.end, e: p.end + 60000 }; go('live', args, true); return true; }
+                if (dir === 'left' && p.start <= from && b === lines[i][0].b) { st.from -= 60 * 60000; st.at = { s: p.start - 60000, e: p.start }; go('live', args, true); return true; }
               } });
-            if (live && i === st.row) b.id = 'liveNow';
             line.appendChild(b);
           });
           if (now > from && now < to) line.appendChild(h('div', { class: 'g-now', style: 'left:' + x(now) + 'px' }));
           r.appendChild(line); body.appendChild(r);
         });
-        var want = document.getElementById('liveNow') || body.querySelectorAll('.g-row')[st.row] && body.querySelectorAll('.g-row')[st.row].querySelector('.g-p');
-        focus((fresh && pills.querySelector('.pill.on')) || want || focusables()[0]);
+        toGuide = function () { pickRow(0); };
+        // Vers: op de categorie. Anders (andere dag, tijd verschoven, herinnering): zelfde zender, wat nu loopt of hetzelfde tijdvak.
+        var on = fresh && pills.querySelector('.pill.on');
+        if (on) focus(on); else if (!pickRow(st.row)) focus(focusables()[0]);
       });
     }
     return el;

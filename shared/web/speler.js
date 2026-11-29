@@ -529,7 +529,7 @@
     if (!cur.list.length) return;
     listHide(); barHide();
     var now = Date.now(), row = Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id));
-    gd = { row: row, prog: 0, focus: now, win: now - now % HALF, box: h('div', { class: 'sl-guide' }) };
+    gd = { row: row, prog: 0, at: null, win: now - now % HALF, box: h('div', { class: 'sl-guide' }) };
     gd.box.innerHTML = '<div class="gd-hd"><div class="gd-k"></div><div class="gd-t"></div><div class="gd-w"></div><div class="gd-d"></div></div><div class="gd-times"></div><div class="gd-rows"></div>' +
       '<div class="gd-hint">▲▼ zender   ◄► programma (ook terug in de tijd)   OK kijken   ↺ = terugkijken   Terug sluiten</div>' +
       '<div class="gd-tbtn"><button data-d="-1">◄</button><button data-d="1">►</button><button data-x="1">Sluiten</button></div>';
@@ -558,7 +558,10 @@
   }
   function guideClose() { if (!gd) return; gd.box.remove(); gd = null; el.classList.remove('guide-on'); if (E.rect) E.rect(null); }
   function progs(r) { var c = cur.list[r]; return c && epgCache[c.id] ? epgCache[c.id].l : []; }
-  function snap() { var l = progs(gd.row), i = -1; for (var k = 0; k < l.length; k++) if (l[k].end > gd.focus) { i = k; break; } gd.prog = i < 0 ? Math.max(0, l.length - 1) : i; }
+  // Andere zender: wat nu loopt, of hetzelfde tijdvak als je met links/rechts ergens anders heen ging (K.gidsKies).
+  function snap() { gd.prog = Math.max(0, K.gidsKies(progs(gd.row), gd.at, Date.now())); }
+  // Links/rechts of aanklikken: dit programma wordt het tijdvak. Wat nu loopt: weer "nu" volgen.
+  function anchor(p) { var now = Date.now(); gd.at = p && !(now >= p.start && now < p.end) ? { s: p.start, e: p.end } : null; }
   function guideMove(dRow, dProg) {
     var n = cur.list.length;
     if (dRow) { gd.row = ((gd.row + dRow) % n + n) % n; snap(); }
@@ -566,7 +569,7 @@
       var l = progs(gd.row);
       if (l.length) {
         gd.prog = Math.max(0, Math.min(l.length - 1, gd.prog + dProg));
-        var p = l[gd.prog]; gd.focus = p.start + 1;
+        var p = l[gd.prog]; anchor(p);
         if (p.start >= gd.win + SPAN - HALF) gd.win = p.start - HALF;
         if (p.start < gd.win) gd.win = p.start - p.start % HALF;
       }
@@ -593,9 +596,9 @@
       l.forEach(function (pr, k) {
         if (pr.end <= gd.win || pr.start >= gd.win + SPAN) return;
         var x1 = (Math.max(pr.start, gd.win) - gd.win) / SPAN * 100, x2 = (Math.min(pr.end, gd.win + SPAN) - gd.win) / SPAN * 100;
-        var blk = h('button', { class: 'gd-pb' + (r === gd.row && k === gd.prog ? ' kf' : now >= pr.start && now < pr.end ? ' now' : ''), style: 'left:' + x1 + '%;width:' + (x2 - x1) + '%' },
+        var blk = h('button', { class: 'gd-pb' + (r === gd.row && k === gd.prog ? ' kf' : now >= pr.start && now < pr.end ? ' now' : pr.end <= now ? (c.archive ? ' back' : ' past') : ''), style: 'left:' + x1 + '%;width:' + (x2 - x1) + '%' },
           '<span>' + esc((c.archive && pr.end <= now ? '↺ ' : '') + pr.title) + '</span>');
-        blk.onclick = (function (rr, kk) { return function (e) { e.stopPropagation(); if (gd.row === rr && gd.prog === kk) guideOk(); else { gd.row = rr; gd.prog = kk; gd.focus = progs(rr)[kk].start + 1; guidePaint(); } }; })(r, k);
+        blk.onclick = (function (rr, kk) { return function (e) { e.stopPropagation(); if (gd.row === rr && gd.prog === kk) guideOk(); else { gd.row = rr; gd.prog = kk; anchor(progs(rr)[kk]); guidePaint(); } }; })(r, k);
         bl.appendChild(blk);
       });
       line.querySelector('.gd-nm').onclick = (function (rr) { return function (e) { e.stopPropagation(); gd.row = rr; snap(); guidePaint(); }; })(r);

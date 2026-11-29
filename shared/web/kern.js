@@ -158,11 +158,24 @@
     if (last + 1 < all.length) return { s: all[last + 1].s, e: all[last + 1].e, label: 'Volgende' };
     return { s: all[0].s, e: all[0].e, label: 'Opnieuw' };
   }
+  // Gids, omhoog of omlaag naar een andere zender: welk programma krijgt de focus?
+  // at = null: wat nu loopt (zo opent de gids). at = {s, e}: het tijdvak van het programma waar je met links/rechts naartoe ging.
+  // Dan het programma dat het meest met dat tijdvak overlapt; bij een gat het dichtstbijzijnde.
+  function gidsKies(list, at, now) {
+    if (!list.length) return -1;
+    if (!at) { for (var i = 0; i < list.length; i++) if (list[i].end > now) return i; return list.length - 1; }
+    var best = 0, score = -1e15;
+    list.forEach(function (p, k) {
+      var o = Math.min(p.end, at.e) - Math.max(p.start, at.s);   // overlap, negatief = afstand tot het tijdvak
+      if (o > score) { score = o; best = k; }
+    });
+    return best;
+  }
   // Uit Verder kijken halen (zonder op bekeken te zetten).
   function hideCont(c) { return api('POST', '/api/continue/hide', { profile: S.profile, key: c.key }).then(function () { ui.toast('Weggehaald uit Verder kijken'); }, function (e) { ui.toast(e.message); }); }
 
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
-    keep: keep, kept: kept, startInfo: startInfo, mark: mark,
+    keep: keep, kept: kept, startInfo: startInfo, mark: mark, gidsKies: gidsKies,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
     playLive: playLive, playCatchup: playCatchup, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont };
 })();
