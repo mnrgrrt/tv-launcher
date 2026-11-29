@@ -432,15 +432,30 @@
   }
   function loadApps() { if (S.apps) return Promise.resolve(S.apps); if (!K.can.apps) return Promise.resolve([]); return native('getApps').then(function (t) { S.apps = JSON.parse(t); return S.apps; }); }
   // Diensten waarvan de app op dit apparaat staat, plus HDMI-ingangen waar iets op zit: [{svc, app}]
-  function installedServices() {
-    return Promise.all([loadApps(), svcReady]).then(function (r) {
+  // De apps opvragen duurt op de Samsung een paar seconden. Daarom bewaren we welke diensten er staan en geven we die meteen;
+  // één keer per start kijken we of er iets veranderd is. HDMI-ingangen en de instellingen per tv altijd vers.
+  var appsCheck = null;
+  function matchedApps() {
+    if (!appsCheck) appsCheck = Promise.all([loadApps(), svcReady]).then(function (r) {
       var apps = r[0];
       var l = S.svcList.map(function (s) {
         // match: één woord, of een lijst in volgorde van voorkeur (YouTube: eerst TizenTube, zonder reclame, dan de gewone app).
         var app = null;
         [].concat(s.match).some(function (m) { app = apps.filter(function (a) { return a.pkg.toLowerCase().indexOf(m) >= 0 || a.label.toLowerCase().indexOf(m) >= 0; })[0]; return !!app; });
         return app ? { svc: s, app: app } : null;
-      }).filter(Boolean).concat(hdmiInputs());
+      }).filter(Boolean);
+      var had = K.kept('apps', 365 * 864e5);
+      K.keep('apps', l);
+      // App erbij of eraf, en op Home nog niets ingedrukt: Home opnieuw tekenen.
+      if (had && JSON.stringify(had) !== JSON.stringify(l) && current && current.name === 'home' && !touched && !overlay) go('home', {}, true);
+      return l;
+    });
+    var kept = K.kept('apps', 365 * 864e5);
+    return kept ? Promise.resolve(kept) : appsCheck;
+  }
+  function installedServices() {
+    return matchedApps().then(function (apps) {
+      var l = apps.concat(hdmiInputs());
       reportTiles(l);
       // Per tv (beheerpagina of HDMI op de tv zelf): eigen naam en verborgen.
       var c = tileConf();
@@ -679,7 +694,7 @@
     var el = h('div', { class: 'screen' }); el.appendChild(topbar('home'));
     // De foto loopt door tot achter de bovenbalk.
     var sc = h('div', { class: 'scroll', style: 'top:0' }), inner = h('div', { class: 'scroll-inner' }); sc.appendChild(inner); el.appendChild(sc);
-    // Carrousel: eerst een eigen foto (album 1, elke keer een andere), daarna een paar titels uit Nieuw voor jou.
+    // Achtergrond op Home: alleen eigen foto's van tv-serverr (album 1, elke keer een andere). Geen fanart van films.
     var photo = null, photoSlide = { photo: function () {
       S.photos = S.photos || K.kept('photos', 6 * 3600e3);
       return (S.photos ? Promise.resolve(S.photos) : get('/api/photos').then(function (l) { S.photos = l; K.keep('photos', l); return l; }, function () { return []; })).then(function (l) {
@@ -687,18 +702,17 @@
         return photo ? photo.url : '';
       });
     } };
-    var hb = heroBlock(inner), showArt = hb.showArt, showPhoto = hb.rest;
+    var hb = heroBlock(inner), showPhoto = hb.rest;
     hb.setSlides([photoSlide]);
     // Thuis: eerst de apps (daar begin je meestal), dan wat nieuw is in je eigen bibliotheek. Verder kijken en live staan in Films, Series en Live tv.
     var slots = {}; ['svc', 'foryou', 'fav', 'later'].forEach(function (k) { slots[k] = h('div'); inner.appendChild(slots[k]); });
     slots.svc.className = 'first';
     var q = 'profile=' + S.profile;
     // Nieuw voor jou: nieuw in Plex en IPTV en wat nu populair is; wat bij jouw smaak past bovenaan.
-    var tile = function (o) { return titleTile(o, o.kind, function () { if (o.tmdb) showArt(artOf(o, o.kind)); }); };
+    var tile = function (o) { return titleTile(o, o.kind, showPhoto); };
     quick('foryou:' + S.profile, '/api/foryou?' + q, function (d) { return d.now.concat(d.later); }, [slots.foryou, slots.later], function (d) {
       if (d.now.length) slots.foryou.appendChild(rowSection('Nieuw voor jou', d.now.map(tile), null, true));
       fold([slots.svc, slots.foryou]);
-      hb.setSlides([photoSlide].concat(d.now.filter(function (o) { return o.tmdb; }).slice(0, 5).map(function (o) { return slideOf(o, o.kind); })));
       if (d.later.length) slots.later.appendChild(rowSection('Populair, niet bij jou', d.later.map(tile), null, true));
       K.mark('Nieuw voor jou');
     }, function (e) { slots.foryou.innerHTML = '<div class="empty">Sjuul TV kan tv-serverr nu niet bereiken. ' + esc(e.message) + '</div>'; });
