@@ -229,7 +229,7 @@
     // Diensten die op dit apparaat staan, met hun logo. OK opent de app.
     var svcBox = h('div', { class: 'svcs vscroll' }); nav.appendChild(svcBox);
     installedServices().then(function (l) {
-      l = sortServices(l.filter(function (x) { return x.svc.key !== 'plex'; }));
+      l = sortServices(l);
       if (!l.length) return;
       svcBox.insertBefore(h('div', { class: 'hd' }, 'Diensten'), tail[0]);   // diensten vóór Alle apps en Instellingen
       l.forEach(function (x) {
@@ -481,8 +481,7 @@
   // Aan de server doorgeven welke tegels deze tv heeft (voor de beheerpagina). Alleen als het veranderd is.
   function reportTiles(l) {
     // Bewaard met K.keep: ontkoppelen wist het, dus een nieuw gekoppelde tv meldt zich opnieuw. Eens per dag sowieso.
-    // Plex heeft geen eigen tegel (zit in Sjuul TV zelf), dus niet in de lijst.
-    var list = l.filter(function (x) { return x.svc.key !== 'plex'; }).map(function (x) { return { key: x.svc.key, name: x.svc.hdmi || x.svc.name }; }), j = JSON.stringify(list);
+    var list = l.map(function (x) { return { key: x.svc.key, name: x.svc.hdmi || x.svc.name }; }), j = JSON.stringify(list);
     if (K.kept('tegels', 864e5) === j) return;
     api('POST', '/api/device/tiles/seen', { list: list }).then(function () { K.keep('tegels', j); }, function () {});
   }
@@ -731,7 +730,7 @@
     });
     // Bovenaan de apps waar je meteen naartoe wilt: tv (Ziggo of Odido) en WithLove eerst, dan de andere diensten.
     installedServices().then(function (l) {
-      l = sortServices(l.filter(function (x) { return x.svc.key !== 'plex'; }));
+      l = sortServices(l);
       var tiles = l.map(function (x) { return appTile(x, showPhoto); });
       if (N && N.samsungHome) tiles.push(samsungHomeTile(showPhoto));   // laatste tegel: terug naar Samsung
       if (tiles.length) slots.svc.appendChild(rowSection('Kijken', tiles));
@@ -1381,7 +1380,7 @@
       main.appendChild(h('div', { class: 'dim', style: 'font-size:20px;margin-bottom:10px' }, 'OK zet een app aan of uit voor dit profiel. Een HDMI-ingang geef je een naam of verberg je voor deze tv. Met "Hoger" schuift een tegel een plek naar boven.'));
       var box2 = h('div', { class: 'scroll-inner', style: 'display:flex;flex-direction:column;gap:10px' }); main.appendChild(box2);
       installedServices().then(function (l) {
-        l = sortServices(l.filter(function (x) { return x.svc.key !== 'plex'; }), true);
+        l = sortServices(l, true);
         var pr = p.prefs || {}, hide = (pr.appHide || []).slice(), order = l.map(function (x) { return x.svc.key; });
         var save = function (focusId) { api('POST', '/api/profiles/' + p.id + '/prefs', { appOrder: order, appHide: hide }).then(function () { p.prefs = Object.assign(pr, { appOrder: order, appHide: hide }); a._focus = focusId; go('profile', a, true); }); };
         l.forEach(function (x, i) {
