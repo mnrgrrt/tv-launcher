@@ -45,7 +45,8 @@ async function body(req) {
 function file(res, root, rel) {
   const f = path.resolve(root, '.' + path.posix.normalize('/' + rel));
   if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return false;
-  res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'max-age=300' });
+  // HTML altijd bij de server navragen (anders zie je na een update tot 5 minuten de oude pagina); de rest 5 minuten bewaren.
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': f.endsWith('.html') ? 'no-cache' : 'max-age=300' });
   fs.createReadStream(f).pipe(res); return true;
 }
 
