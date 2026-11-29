@@ -21,10 +21,23 @@ export const EPISODE = /^(.*?)[\s._-]*\bS(\d{1,2})E(\d{1,3})\b/i;
 const PAGE = 90, typeOf = kind => (kind === 'series' ? 'tv' : 'movie');
 
 // ---------- de gezamenlijke catalogus ----------
-const mem = {};
-/** Alles van één soort uit Plex en IPTV, samengevoegd en aangevuld met TMDB. Een kwartier in het geheugen. */
-export async function items(kind) {
-  const c = mem[kind]; if (c && Date.now() - c.at < 15 * 60e3) return c;
+// Een kwartier vers. Daarna krijgt de tv meteen de oude lijst en wordt hij op de achtergrond ververst,
+// zodat niemand bij het aanzetten van de tv hoeft te wachten tot Plex en IPTV opnieuw zijn opgehaald.
+const mem = {}, building = {}, FRESH = 15 * 60e3;
+/** Alles van één soort uit Plex en IPTV, samengevoegd en aangevuld met TMDB. */
+export function items(kind) {
+  const c = mem[kind];
+  if (c && Date.now() - c.at >= FRESH) rebuild(kind).catch(e => console.error('catalogus verversen:', e.message));
+  return c ? Promise.resolve(c) : rebuild(kind);
+}
+/** De lijst opnieuw opbouwen; vragen er twee tegelijk om, dan bouwen we maar één keer. */
+export function rebuild(kind) {
+  if (!building[kind]) building[kind] = build(kind).finally(() => { delete building[kind]; });
+  return building[kind];
+}
+/** Bij het opstarten van de server alvast vullen. */
+export function warm() { return Promise.all(['movie', 'series'].map(k => rebuild(k).catch(e => console.error('catalogus vullen:', e.message)))); }
+async function build(kind) {
   const series = kind === 'series', type = typeOf(kind);
   const [movieLib, showLib, iptv] = await Promise.all([
     libs('movie'), series ? libs('show') : Promise.resolve([]), vod.all(kind).catch(() => ({ items: [], cats: [] }))]);
@@ -171,8 +184,7 @@ export async function enrich() {
       const names = c.list.filter(o => !o.tmdb && o.vod && !tried.has(norm(o.title) + '|' + o.year)).slice(0, 2000);
       const putMatch = db.prepare('INSERT OR REPLACE INTO tmdbmatch (type, name, year, id) VALUES (?, ?, ?, ?)');
       await pool(names, 4, async o => { const id = await tmdb.findId(type, o.title, o.year).catch(() => null); if (id !== null) putMatch.run(type, norm(o.title), o.year, id); });
-      delete mem[kind];
-      const c2 = await items(kind), have = new Set(db.prepare('SELECT id FROM tmdbinfo WHERE type = ?').all(type).map(r => r.id));
+      const c2 = await rebuild(kind), have = new Set(db.prepare('SELECT id FROM tmdbinfo WHERE type = ?').all(type).map(r => r.id));
       const todo = [...new Set(c2.list.filter(o => o.tmdb && !have.has(o.tmdb)).map(o => o.tmdb))];
       left += Math.max(0, todo.length - 3000);
       const put = db.prepare('INSERT OR REPLACE INTO tmdbinfo (type, id, genres, vote, votes, pop, imdb, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
@@ -180,7 +192,7 @@ export async function enrich() {
         const i = await tmdb.info(type, id).catch(() => null);
         if (i) put.run(type, id, JSON.stringify(i.genres), i.vote, i.votes, i.pop, i.imdb, Date.now());
       });
-      delete mem[kind];
+      await rebuild(kind);
     }
     // IMDb-cijfers: eerst de bekendste titels.
     const ids = db.prepare("SELECT imdb FROM tmdbinfo WHERE imdb != '' ORDER BY votes DESC").all().map(r => r.imdb);

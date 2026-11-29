@@ -23,9 +23,10 @@ import { pipe, target } from './proxy.js';
 import * as hls from './hls.js';
 import { status } from './status.js';
 import * as vpn from './vpn.js';
+import * as screens from './screens.js';
 
 const PORT = +process.env.PORT || 8484;
-const WEB = path.resolve(new URL('../../shared/web', import.meta.url).pathname);
+const WEB = screens.WEB;
 const PUBLIC = path.resolve(new URL('../public', import.meta.url).pathname);
 const VERSION = process.env.THUIS_VERSION || 'dev';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json',
@@ -77,19 +78,29 @@ on('POST', '/api/login', 'open', ({ req, res, b }) => {
 on('POST', '/api/logout', 'open', ({ req, res }) => { auth.logout(req); res.setHeader('Set-Cookie', COOKIE('', 0)); return { ok: true }; });
 
 // Beheer (ingelogd)
-on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSettings(), epg: epg.epgStatus(), devices: auth.devices(), profiles: profiles.list(),
+on('GET', '/api/admin/settings', 'admin', async () => ({ settings: publicSettings(), epg: epg.epgStatus(), devices: auth.devices(), profiles: profiles.list(), screens: screens.testStatus(),
   users: auth.users(), log: auth.auditLog(), status: await status() }));
 on('POST', '/api/admin/settings', 'admin', ({ b, me }) => { setSettings(b); uncache(''); auth.audit(me.name, 'koppelingen aangepast: ' + Object.keys(b).join(', ')); return { ok: true }; });
 on('POST', '/api/admin/code', 'admin', ({ me }) => { auth.audit(me.name, 'koppelcode aangevraagd'); return { code: auth.newCode(), minutes: 10 }; });
 on('DELETE', '/api/admin/devices/:id', 'admin', async ({ p, me }) => { await vpn.setIp(p.id, '').catch(() => {}); auth.unpair(p.id); auth.audit(me.name, 'tv ontkoppeld #' + p.id); return { ok: true }; });
 on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
   if (b.vpn_ip != null) { await vpn.setIp(p.id, b.vpn_ip); auth.audit(me.name, `vast adres voor land kiezen #${p.id}: ${vpn.goodIp(b.vpn_ip) || 'uit'}`); }
-  else { auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id); }
+  else {
+    auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id + (b.channel != null ? (b.channel === 'test' ? ': testkanaal' : ': gewone schermen') : ''));
+    if (b.channel === 'test') screens.refreshTest();   // meteen de testschermen ophalen
+  }
   return auth.devices();
 });
 on('GET', '/api/admin/vpn', 'admin', () => vpn.test());
+// Schermen voor apparaten die ze zelf bewaren (Samsung-versie). have = de versie die het apparaat al heeft.
+on('GET', '/api/screens', 'device', ({ q, dev }) => screens.bundle(dev.channel, q.get('have')));
 on('POST', '/api/admin/profiles/:id/move', 'admin', ({ p, b }) => { profiles.move(p.id, +b.dir); return profiles.list(); });
-on('POST', '/api/admin/profiles/:id/plex', 'admin', ({ p, b, me }) => { profiles.setPlexDeck(p.id, !!b.on); auth.audit(me.name, `Verder kijken van Plex ${b.on ? 'aan' : 'uit'} voor profiel #${p.id}`); return profiles.list(); });
+// Plex-profielen (Plex Home) om aan een Sjuul TV-profiel te koppelen. 'hoofd' = het hoofdaccount van de server.
+on('GET', '/api/admin/plex/users', 'admin', async () => (await plex.homeUsers()).map(u => ({ value: u.admin ? 'hoofd' : u.id, name: u.name, pin: u.pin, admin: u.admin })));
+on('POST', '/api/admin/profiles/:id/plex', 'admin', async ({ p, b, me }) => {
+  const name = await profiles.linkPlex(p.id, b.user, b.pin);
+  auth.audit(me.name, `Plex-profiel van profiel #${p.id}: ${name || 'geen'}`); return profiles.list();
+});
 on('POST', '/api/admin/profiles/:id/admin', 'admin', ({ p, b, me }) => { profiles.setAdmin(p.id, !!b.admin); auth.audit(me.name, `"mag alles" ${b.admin ? 'aan' : 'uit'} voor profiel #${p.id}`); return profiles.list(); });
 on('POST', '/api/admin/profiles/:id/avatar', 'admin', ({ p, b }) => { profiles.setAvatar(p.id, b.avatar); return profiles.list(); });
 on('POST', '/api/admin/profiles/:id/photo', 'admin', ({ p, b, me }) => { profiles.savePhoto(p.id, b.data); auth.audit(me.name, 'foto geüpload voor profiel #' + p.id); return profiles.list(); });
@@ -118,7 +129,9 @@ on('POST', '/api/admin/update', 'admin', ({ me }) => { fs.writeFileSync(FLAG, St
 on('GET', '/api/admin/status', 'admin', () => status(true));
 
 // Gekoppelde tv's
-on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '' }));
+on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', hdmi: auth.hdmiOf(dev) }));
+// HDMI-namen en verborgen ingangen van deze tv (mag ook als het apparaat vastgezet is: dat gaat over profielen).
+on('POST', '/api/device/hdmi', 'device', ({ req, dev, b }) => auth.setHdmi(dev.id, b, ipOf(req)));
 // Op de tv zelf: standaardprofiel en vraag-instelling kiezen, behalve als het apparaat vastgezet is.
 on('POST', '/api/device', 'device', ({ dev, b }) => {
   // Weergave mag altijd; profiel en vragen alleen als het apparaat niet vastgezet is.
@@ -239,7 +252,7 @@ on('GET', '/api/catalog/:kind/browse', 'device', async ({ p, q }) => {
 });
 on('GET', '/api/vod/:kind/url/:id', 'device', ({ p, q }) => ({ url: auth.sign(`/stream/${kindOf(p.kind)}/${+p.id}.${safeExt(q.get('ext'))}`) }));
 
-on('GET', '/api/plex/play/:key', 'device', ({ p }) => plex.playItem(+p.key));
+on('GET', '/api/plex/play/:key', 'device', ({ p, q }) => plex.playItem(+p.key, profiles.plexToken(+q.get('profile') || 1)));
 
 // Zoeken: de gids (zenders, nu, straks, terug), je eigen films en series (Plex en IPTV) en YouTube (live, straks en video's).
 // Lukt YouTube niet (sleutel, dagquota), dan komt error mee zodat de tv dat kan melden.
@@ -376,6 +389,7 @@ const server = http.createServer(async (req, res) => {
     // Kort adres voor de webversie (iPhone, iPad, browser).
     if (u.pathname === '/web' || u.pathname === '/web/') { res.writeHead(302, { Location: '/app/telefoon.html' }); return res.end(); }
     if (u.pathname.startsWith('/app/') && file(res, WEB, u.pathname.slice(5) || 'index.html')) return;
+    if (u.pathname.startsWith('/app-test/') && file(res, screens.TEST, u.pathname.slice(10) || 'index.html')) return;
     send(res, 404, 'Niet gevonden', 'text/plain; charset=utf-8');
   } catch (e) {
     if (!res.headersSent) send(res, e.status || 500, { error: e.message || 'Fout' });
@@ -384,6 +398,11 @@ const server = http.createServer(async (req, res) => {
 });
 server.listen(PORT, () => console.log(`tv-serverr ${VERSION} luistert op poort ${PORT}`));
 
+// Catalogus (Plex en IPTV) meteen vullen, dan is de eerste tv die aangaat niet traag.
+setTimeout(() => catalog.warm(), 3000);
+// Testschermen (Samsung op het testkanaal): bij start en elke 10 minuten kijken of er een nieuwe testversie is.
+setTimeout(() => screens.refreshTest(), 20e3);
+setInterval(() => screens.refreshTest(), 10 * 60e3);
 // Gids bij start en elke 6 uur verversen.
 setTimeout(() => epg.refresh(), 5000);
 setInterval(() => epg.refresh(), 6 * 3600e3);
