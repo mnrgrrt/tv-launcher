@@ -94,7 +94,35 @@
     return get('/api/position?profile=' + S.profile + '&key=' + encodeURIComponent(key) + '&tmdb=' + (tmdb || 0) + '&s=' + (season || 0) + '&e=' + (episode || 0))
       .then(function (r) { return { pos: r.pos || 0, via: r.via || '' }; }, function () { return { pos: 0, via: '' }; });
   }
+  // ---------- afspelen op een tv ----------
+  // Telefoon en webversie: kies je een tv, dan speelt alles daar af in plaats van hier. De keuze geldt 3 uur.
+  // Welke tv's je ziet, bepaalt de server: alleen tv's die aan staan en op dezelfde plek (beheerpagina) staan.
+  var TV = 'sjuul-tv';
+  S.tv = null; S.tvs = [];
+  try { var tvKept = JSON.parse(localStorage.getItem(TV) || 'null'); if (tvKept && Date.now() - tvKept.at < 3 * 3600e3) S.tv = tvKept; } catch (e) {}
+  function setTv(t) {
+    S.tv = t ? { id: t.id, name: t.name, at: Date.now() } : null;
+    try { if (S.tv) localStorage.setItem(TV, JSON.stringify(S.tv)); else localStorage.removeItem(TV); } catch (e) {}
+  }
+  function tvs() { return get('/api/cast/tvs').then(function (l) { S.tvs = l || []; return S.tvs; }, function () { return S.tvs; }); }
+  function toTv(what) {
+    var tv = S.tv;
+    return api('POST', '/api/cast/send', Object.assign({ to: tv.id, profile: S.profile }, what)).then(function (r) {
+      setTv(tv); ui.toast('Speelt af op ' + r.name);
+    }, function (e) { setTv(null); ui.toast(e.message + '. Nog een keer tikken speelt hier af.', 5000); });
+  }
+  // Tv: wachten op wat een telefoon hier wil afspelen. De server antwoordt binnen 25 s; daarna meteen opnieuw vragen.
+  var listening = false;
+  function listen(onMsg) {
+    if (listening) return; listening = true;
+    (function loop() {
+      get('/api/cast/wait').then(function (m) { if (m && (m.item || m.live)) { try { onMsg(m); } catch (e) {} } loop(); },
+        function (e) { if (e.message === 'NIET_GEKOPPELD') { listening = false; return; } setTimeout(loop, 15000); });   // ontkoppeld: na opnieuw koppelen start boot() het weer
+    })();
+  }
+
   function start(item) {
+    if (S.tv) return toTv({ item: item });
     item.server = true; item.profile = S.profile;
     // Android (JBL, telefoon): voorlopig weer de eigen Android-spelers; die werkten goed. De gedeelde speler eronder (ExoPlayer)
     // was nog niet klaar. Webversie en Samsung (geen playItem) gebruiken de gedeelde speler.
@@ -138,8 +166,14 @@
     }
   }
   // Live en terugkijken gaan allebei naar de live-speler (daar kun je ook spoelen, pauzeren en zappen).
-  function playLive(catId, ch) { if (N && N.playLive) N.playLive(catId || 'alle', ch.id, 0, 0, ''); else window.Speler.live(catId || 'alle', ch.id, 0, 0, ''); }
-  function playCatchup(ch, p, catId) { if (N && N.playLive) N.playLive(catId || 'alle', ch.id, p.start, p.end, p.title || ''); else window.Speler.live(catId || 'alle', ch.id, p.start, p.end, p.title || ''); }
+  function playLive(catId, ch) {
+    if (S.tv) return toTv({ live: { cat: catId || 'alle', ch: ch.id } });
+    if (N && N.playLive) N.playLive(catId || 'alle', ch.id, 0, 0, ''); else window.Speler.live(catId || 'alle', ch.id, 0, 0, '');
+  }
+  function playCatchup(ch, p, catId) {
+    if (S.tv) return toTv({ live: { cat: catId || 'alle', ch: ch.id, start: p.start, end: p.end, title: p.title || '' } });
+    if (N && N.playLive) N.playLive(catId || 'alle', ch.id, p.start, p.end, p.title || ''); else window.Speler.live(catId || 'alle', ch.id, p.start, p.end, p.title || '');
+  }
   // Gezien of niet gezien, ook in de andere bron (Plex of IPTV).
   function setWatched(items, on) {
     return api('POST', '/api/watched', { profile: S.profile, items: items, on: on }).then(function () { S.ov = {}; }, function (e) { ui.toast(e.message); throw e; });
@@ -177,5 +211,5 @@
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
     keep: keep, kept: kept, startInfo: startInfo, mark: mark, gidsKies: gidsKies,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
-    playLive: playLive, playCatchup: playCatchup, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont };
+    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont };
 })();

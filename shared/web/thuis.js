@@ -1712,6 +1712,17 @@
     return el;
   };
 
+  // Een telefoon speelt iets af op deze tv (Afspelen op, in de telefoon-app en de webversie). Als het profiel van die telefoon,
+  // behalve als deze tv vastgezet is (dan heeft de server al gecontroleerd dat het profiel klopt).
+  function fromPhone(m) {
+    if (!(S.device && S.device.locked) && S.profiles.some(function (p) { return p.id === m.profile; })) setProfile(m.profile);
+    closeOverlay();
+    toast((m.from || 'Telefoon') + ' speelt af op deze tv');
+    if (m.item) return K.start(m.item);
+    var l = m.live;
+    if (l.start) K.playCatchup({ id: l.ch }, { start: l.start, end: l.end, title: l.title }, l.cat); else K.playLive(l.cat, { id: l.ch });
+  }
+
   // ---------- opstarten ----------
   // Meteen tekenen met wat er van de vorige keer bewaard is (profielen, avatars); de server vult daarna aan.
   // Is er nog niets bewaard (eerste keer), dan wachten we op de server.
@@ -1754,6 +1765,7 @@
       $app.firstChild.appendChild(s);
     });
     if (st.kept) show(st.kept, 'bewaard');
+    K.listen(fromPhone);
     get('/api/services/logos').then(function (l) { S.logos = l; K.keep('logos', l); }, function () {});
   }
   boot();

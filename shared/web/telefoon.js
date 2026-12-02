@@ -90,9 +90,34 @@
   // ---------- bouwstenen ----------
   function top(title, right) {
     var t = h('div', { class: 'top' }, '<h1>' + esc(title) + '</h1>');
+    if (right) { t.appendChild(right); return t; }
     var av = h('button', { 'aria-label': 'Profiel' }, '<img class="av" alt="" src="' + esc(img(me().avatarUrl)) + '">'); av.onclick = profileSheet;
-    t.appendChild(right || av); return t;
+    var r = h('div', { class: 'top-r' }), slot = h('span', { class: 'tvslot' });
+    r.appendChild(slot); r.appendChild(av); t.appendChild(r); drawTv(slot); return t;
   }
+
+  // ---------- afspelen op een tv ----------
+  // Knop rechtsboven als er een tv aan staat op dezelfde plek (de server bepaalt welke). Gekozen tv: knop oplicht,
+  // en alles wat je afspeelt gaat naar die tv (kern.js). Elke 30 s kijken welke tv's er zijn, alleen als de app in beeld is.
+  var TVICON = '<rect x="2.5" y="4.5" width="19" height="12.5" rx="2"/><path d="M8 20.5h8"/>';
+  function drawTv(slot) {
+    slot.innerHTML = '';
+    if (!S.tvs.length && !S.tv) return;
+    var b = h('button', { class: 'tvbtn' + (S.tv ? ' on' : ''), 'aria-label': S.tv ? 'Speelt af op ' + S.tv.name : 'Afspelen op een tv' }, SVG(TVICON));
+    b.onclick = tvSheet; slot.appendChild(b);
+  }
+  function drawTvs() { [].forEach.call(document.querySelectorAll('.tvslot'), drawTv); }
+  function tvSheet() {
+    K.tvs().then(function (l) {
+      var items = [[(S.tv ? '' : '✓ ') + 'Dit apparaat', function () { K.setTv(null); drawTvs(); }]];
+      l.forEach(function (t) { items.push([(S.tv && S.tv.id === t.id ? '✓ ' : '') + t.name, function () { K.setTv(t); drawTvs(); toast('Afspelen gaat nu naar ' + t.name); }]); });
+      if (!l.length) items.push(['Geen tv aan', function () {}]);
+      sheet('Afspelen op', items);
+    });
+  }
+  function pollTvs() { if (S.profile && !document.hidden) K.tvs().then(drawTvs); }
+  setInterval(pollTvs, 30e3);
+  document.addEventListener('visibilitychange', pollTvs);
   function backBar(title) {
     var t = h('div', { class: 'top' }), b = h('button', { class: 'back' }, SVG('<path d="M15 5l-7 7 7 7"/>') + '<span>' + esc(title || 'Terug') + '</span>');
     b.onclick = back; t.appendChild(b); return t;
@@ -473,7 +498,7 @@
       if (first || (had && !S.profile)) go(S.profile ? 'home' : 'who', {}, true);
     }
     if (st.kept) show(st.kept, true);
-    st.fresh.then(function (d) { show(d, !st.kept); }).catch(function (e) {
+    st.fresh.then(function (d) { show(d, !st.kept); pollTvs(); }).catch(function (e) {
       if (e.message === 'NIET_GEKOPPELD' || st.kept) return;
       $tabs.hidden = true;
       $app.innerHTML = '<div class="top"><h1>Geen verbinding</h1></div><div class="empty">tv-serverr is niet bereikbaar. Ben je onderweg? Zet dan je VPN naar huis aan.<br><br>' + esc(e.message) + '</div>';
