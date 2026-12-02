@@ -24,6 +24,7 @@ import * as hls from './hls.js';
 import { status } from './status.js';
 import * as vpn from './vpn.js';
 import * as screens from './screens.js';
+import * as cast from './cast.js';
 
 const PORT = +process.env.PORT || 8484;
 const WEB = screens.WEB;
@@ -92,7 +93,7 @@ on('DELETE', '/api/admin/devices/:id', 'admin', async ({ p, me }) => { await vpn
 on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
   if (b.vpn_ip != null) { await vpn.setIp(p.id, b.vpn_ip); auth.audit(me.name, `vast adres voor land kiezen #${p.id}: ${vpn.goodIp(b.vpn_ip) || 'uit'}`); }
   else {
-    auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id + (b.channel != null ? (b.channel === 'test' ? ': testkanaal' : ': gewone schermen') : ''));
+    auth.setDevice(p.id, b); auth.audit(me.name, 'apparaat aangepast #' + p.id + (b.channel != null ? (b.channel === 'test' ? ': testkanaal' : ': gewone schermen') : '') + (b.place != null ? ': plek ' + (String(b.place).trim() || 'Thuis') : ''));
     if (b.channel === 'test') screens.refreshTest();   // meteen de testschermen ophalen
   }
   return auth.devices();
@@ -145,6 +146,10 @@ on('POST', '/api/device', 'device', ({ dev, b }) => {
   if (dev.locked && b.profile != null) throw Object.assign(new Error('Dit apparaat is vastgezet op een profiel'), { status: 403 });
   auth.setDevice(dev.id, { profile: b.profile, view: b.view }); return { ok: true };
 });
+// Afspelen op een tv vanaf de telefoon (cast.js): de tv wacht op een opdracht, de telefoon ziet tv's op dezelfde plek.
+on('GET', '/api/cast/wait', 'device', ({ dev, res }) => cast.wait(dev, res));
+on('GET', '/api/cast/tvs', 'device', ({ dev }) => cast.targets(dev));
+on('POST', '/api/cast/send', 'device', ({ dev, b }) => cast.send(dev, b));
 // Land kiezen (NordVPN via OPNsense): alleen voor dit apparaat, en alleen als de beheerder er een vast adres voor heeft ingesteld.
 on('GET', '/api/vpn', 'device', ({ dev }) => vpn.forDevice(dev));
 on('POST', '/api/vpn', 'device', async ({ dev, b }) => {
@@ -369,7 +374,7 @@ const server = http.createServer(async (req, res) => {
       }
       const b = ['POST', 'PUT'].includes(req.method) ? await body(req) : {};
       const out = await r.fn({ req, res, dev, me, b, q: u.searchParams, p: r.re.exec(u.pathname).groups || {} });
-      if (!res.headersSent) send(res, 200, out ?? {});
+      if (!res.headersSent && !res.destroyed) send(res, 200, out ?? {});   // destroyed: de tv is weggegaan tijdens het wachten (cast.js)
       return;
     }
     if (u.pathname.startsWith('/hls/')) {

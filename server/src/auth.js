@@ -9,6 +9,8 @@ try { db.exec('ALTER TABLE devices ADD COLUMN locked INTEGER DEFAULT 0'); } catc
 try { db.exec('ALTER TABLE devices DROP COLUMN ask'); } catch {}   // was: wanneer "Wie kijkt er?"; nu altijd bij aanzetten
 try { db.exec("ALTER TABLE devices ADD COLUMN view TEXT DEFAULT ''"); } catch {}        // weergave: normaal | compact | ruim ('' = standaard van het apparaat)
 try { db.exec("ALTER TABLE devices ADD COLUMN channel TEXT DEFAULT ''"); } catch {}     // schermen: '' = gewoon (main), 'test' = testkanaal (Samsung-versie)
+// Plek van het apparaat ('' = thuis). Een telefoon kan alleen afspelen op tv's op dezelfde plek (zie cast.js).
+try { db.exec("ALTER TABLE devices ADD COLUMN place TEXT DEFAULT ''"); } catch {}
 // Tegels per tv (apps en HDMI): eigen naam en verborgen. {"names":{"hdmi:1":"Ziggo"},"hidden":["hdmi:3"]}
 // Sleutel: de dienst uit services.json (bijv. "netflix") of "hdmi:<poort>". Instellen op de tv (HDMI) of op de beheerpagina (alles).
 try { db.exec("ALTER TABLE devices ADD COLUMN tiles TEXT DEFAULT ''"); } catch {}
@@ -84,17 +86,18 @@ export function setTilesSeen(id, list) {
 
 export function deviceFor(key, ip) {
   if (!key) return null;
-  const d = db.prepare('SELECT id, name, profile, locked, view, channel, tiles, last_ip FROM devices WHERE key_hash = ?').get(sha(key));
+  const d = db.prepare('SELECT id, name, profile, locked, view, channel, place, tiles, last_ip FROM devices WHERE key_hash = ?').get(sha(key));
   if (d) db.prepare('UPDATE devices SET last_seen = ?, last_ip = ? WHERE id = ?').run(Date.now(), ip, d.id);
   return d || null;
 }
-export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel, tiles, tiles_seen FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked, tiles: tilesOf(d), tiles_seen: tilesSeenOf(d) }));
+export const devices = () => db.prepare('SELECT id, name, created, last_seen, last_ip, profile, locked, vpn_ip, vpn, channel, place, tiles, tiles_seen FROM devices ORDER BY created').all().map(d => ({ ...d, locked: !!d.locked, tiles: tilesOf(d), tiles_seen: tilesSeenOf(d) }));
 export function setDevice(id, o) {
-  const cur = db.prepare('SELECT name, profile, locked, view, channel FROM devices WHERE id = ?').get(+id); if (!cur) return;
+  const cur = db.prepare('SELECT name, profile, locked, view, channel, place FROM devices WHERE id = ?').get(+id); if (!cur) return;
   const view = ['normaal', 'compact', 'ruim'].includes(o.view) ? o.view : cur.view;
   const channel = o.channel != null ? (o.channel === 'test' ? 'test' : '') : cur.channel;
-  db.prepare('UPDATE devices SET name = ?, profile = ?, locked = ?, view = ?, channel = ? WHERE id = ?').run(
-    o.name != null ? String(o.name).slice(0, 40) : cur.name, o.profile != null ? +o.profile : cur.profile, o.locked != null ? (o.locked ? 1 : 0) : cur.locked, view, channel, +id);
+  const place = o.place != null ? String(o.place).replace(/\s+/g, ' ').trim().slice(0, 30) : cur.place;
+  db.prepare('UPDATE devices SET name = ?, profile = ?, locked = ?, view = ?, channel = ?, place = ? WHERE id = ?').run(
+    o.name != null ? String(o.name).slice(0, 40) : cur.name, o.profile != null ? +o.profile : cur.profile, o.locked != null ? (o.locked ? 1 : 0) : cur.locked, view, channel, place, +id);
 }
 export const unpair = id => db.prepare('DELETE FROM devices WHERE id = ?').run(+id);
 
