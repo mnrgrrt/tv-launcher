@@ -479,11 +479,13 @@
   };
   screens.who = function () {
     var el = h('div', { class: 'screen' }, '<div class="top"><h1>Wie kijkt er?</h1></div>'), w = h('div', { class: 'who' });
-    S.profiles.forEach(function (p) { w.appendChild(tap(h('button', null, '<img alt="" src="' + esc(img(p.avatarUrl)) + '"><span>' + esc(p.name) + '</span>'), function () { setProfile(p.id); go('home', {}, true); })); });
+    S.profiles.forEach(function (p) { w.appendChild(tap(h('button', null, '<img alt="" src="' + esc(img(p.avatarUrl)) + '"><span>' + esc(p.name) + '</span>'), function () { setProfile(p.id); go(begin(), {}, true); })); });
     el.appendChild(w); return el;
   };
 
   // ---------- opstarten ----------
+  // telefoon.html#live begint op Live tv (het Elo-paneel); anders op Home.
+  function begin() { return location.hash === '#live' ? 'live' : 'home'; }
   function boot() {
     var srv = info();
     if (!srv.paired) return go('pair', {}, true);
@@ -496,7 +498,7 @@
       if (S.device.profile && !S.profile) setProfile(S.device.profile);
       if (!S.profiles.some(function (p) { return p.id === S.profile; })) S.profile = 0;
       // Telefoon is van één persoon: één keer kiezen wie je bent, daarna meteen naar Home.
-      if (first || (had && !S.profile)) go(S.profile ? 'home' : 'who', {}, true);
+      if (first || (had && !S.profile)) go(S.profile ? begin() : 'who', {}, true);
     }
     if (st.kept) show(st.kept, true);
     st.fresh.then(function (d) { show(d, !st.kept); pollTvs(); }).catch(function (e) {
