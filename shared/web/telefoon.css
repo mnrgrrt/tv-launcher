@@ -16,6 +16,12 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .top { display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 8px; }
 .top h1 { font-size: 30px; font-weight: 750; }
 .top .back { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 4px; color: var(--ink-2); }
+/* Rechtsboven: knop Afspelen op een tv (alleen als er een tv aan staat), dan je profiel */
+.top-r { display: flex; align-items: center; gap: 14px; }
+.tvbtn { display: flex; color: var(--ink-3); }
+.tvbtn svg { width: 26px; height: 26px; }
+.tvbtn.on { color: var(--ink); }
+.tvbtn.on svg { filter: drop-shadow(0 0 6px rgba(255,255,255,.55)); }
 .av { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--card2); }
 
 /* Tabbladen onderin */

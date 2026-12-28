@@ -3,12 +3,12 @@
    - live: balk met zender, programma en tijden; knoppenrij na OK; zenderlijst links; gids als raster met het beeld rechtsboven.
    Onder de knoppen zit per apparaat een motor:
    - browser (iPad, iPhone): HLS van tv-serverr, die de bron omzet (staat hieronder);
-   - Samsung (testapp): AVPlay, en straks Android: ExoPlayer. De schil van dat apparaat zet die klaar als window.SpelerMotor.
+   - Samsung (testapp): films ook via HLS van tv-serverr; live met AVPlay. De schil zet AVPlay klaar als window.SpelerMotor.
    Bediening: pijltjes, OK en terug, of aanraken. */
 (function () {
   'use strict';
   var K = window.Kern, S = K.S, esc = K.esc, h = K.h, get = K.get, api = K.api;
-  var el = null, E = null, cur = null, ev = {};
+  var el = null, E = null, WEB = null, NATIVE = null, cur = null, ev = {};
   var pad2 = function (n) { return (n < 10 ? '0' : '') + n; };
   var hhmm = function (t) { var d = new Date(t); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); };
 
@@ -80,7 +80,7 @@
           var r = x[0];
           if (mine !== loads) return r.dur;   // intussen alweer verder gespoeld
           id = r.id; aud = r.audio || []; ai = r.audioIndex || 0; if (!live && r.start != null) base = +r.start;   // de server begint bij het sleutelbeeld
-          attach(r.url); pending = false; start(); return r.dur;
+          attach(K.img(r.url)); pending = false; start(); return r.dur;   // Samsung-app: adres van de server ervoor
         }, function (e) { if (mine !== loads) return 0; pending = false; throw e; });   // vervangen door een nieuwere: geen melding
       },
       time: function () { return base + (pending ? 0 : v.currentTime || 0); },
@@ -124,7 +124,11 @@
       '<div class="sl-time"><span class="sl-ta"></span><div class="sl-pg"><i></i></div><span class="sl-tb"></span></div><div class="sl-btns"></div></div>' +
       '<div class="sl-list" hidden><div class="sl-lt">Zenders</div><div class="sl-ll"></div></div>' +
       '<div class="sl-choice" hidden><span>● Live</span><span>↺ Vanaf begin</span></div>');
-    E = window.SpelerMotor ? window.SpelerMotor(el, ev) : browserMotor(el);
+    sleep(el.querySelector('.sl-ll'));
+    // Films en afleveringen altijd via HLS van de server (ook op de Samsung): één verbinding met de bron (Dispatcharr staat er
+    // maar één toe), ondertitels lezen mee, en geluid en beeld in een vorm die elk apparaat aankan.
+    // Live op de Samsung: rechtstreeks met AVPlay, dat zapt sneller.
+    WEB = browserMotor(el); NATIVE = window.SpelerMotor ? window.SpelerMotor(el, ev) : null; E = WEB;
     // Webversie (aanraken, geen afstandsbediening): knoppen Terug en Home linksboven, zichtbaar samen met de balk.
     if (!window.SpelerMotor) {
       var nav = h('div', { class: 'sp-nav' });   // klasse sp-touch zet open()
@@ -148,11 +152,13 @@
     };
     var TIK = 'Tik op afspelen om te starten';
     ev.blocked = function () { if (cur) { msg(TIK, 0); paint(); } };
-    ev.error = function () { if (cur) msg(cur.live ? 'Deze zender speelt nu niet af' : 'Dit speelt niet af', 0); };
+    ev.error = function () { if (cur) { cur.fout = true; msg(cur.live ? 'Deze zender speelt nu niet af' : 'Dit speelt niet af', 0); } };
     // Aanraken: tikken toont of verbergt de balk; de knoppen en lijsten reageren op een tik.
     el.addEventListener('click', function (e) {
       if (!cur || e.target.closest('button, .sv-menu, .sl-list, .sl-choice, .sl-guide')) return;
       if (cur.sync) return syncDone();
+      // Tik op het beeld naast de zenderlijst of in de gids: alleen het beeld, over de volle breedte.
+      if (list) return listHide(); if (gd) return guideClose();
       if (cur.live) { if (el.classList.contains('bar-on')) barHide(); else { btnSel = 0; barShow(true); } }
       else if (el.classList.contains('osd-on')) osdHide(); else osdShow();
     });
@@ -349,14 +355,15 @@
   }
   function syncStop() { cur.sync = null; msgOff(); msg('Gelijkzetten gestopt'); }
   // Weergave: zelfde keuzes als SubStyle op Android, per apparaat bewaard.
-  var STYLE = { size: [['Klein', 4.0], ['Normaal', 4.7], ['Groot', 5.6], ['Extra groot', 6.8]], weight: [['Normaal', 400], ['Medium', 500], ['Vet', 700]],
+  // Grootte in --dp (zie speler.css): zo schaalt de ondertitel mee met de tv en klopt elke stand echt.
+  var STYLE = { size: [['Klein', 22], ['Normaal', 26], ['Groot', 31], ['Extra groot', 38]], weight: [['Normaal', 400], ['Medium', 500], ['Vet', 700]],
     bg: [['Schaduw'], ['Rand'], ['Zwarte balk'], ['Geel']], place: [['Laag', 4], ['Normaal', 8], ['Hoger', 15]] };
   var STYLENAME = { size: 'Grootte', weight: 'Dikte', bg: 'Achtergrond', place: 'Hoogte' };
-  function style() { var s = { size: 1, weight: 1, bg: 0, place: 1 }; try { var o = JSON.parse(localStorage.getItem('sjuul-ondertitels') || '{}'); for (var k in s) if (o[k] >= 0 && o[k] < STYLE[k].length) s[k] = o[k]; } catch (e) {} return s; }
+  function style() { var s = { size: 2, weight: 1, bg: 0, place: 1 }; try { var o = JSON.parse(localStorage.getItem('sjuul-ondertitels') || '{}'); for (var k in s) if (o[k] >= 0 && o[k] < STYLE[k].length) s[k] = o[k]; } catch (e) {} return s; }
   function styleSummary() { var s = style(); return [STYLE.size[s.size][0], STYLE.weight[s.weight][0], STYLE.bg[s.bg][0]].join(' · '); }
   function applyStyle() {
     var s = style(), st = el.querySelector('.sp-sub');
-    st.style.setProperty('--sub-size', STYLE.size[s.size][1] + 'vh'); st.style.setProperty('--sub-weight', STYLE.weight[s.weight][1]);
+    st.style.setProperty('--sub-size', 'calc(' + STYLE.size[s.size][1] + ' * var(--dp))'); st.style.setProperty('--sub-weight', STYLE.weight[s.weight][1]);
     st.style.setProperty('--sub-place', STYLE.place[s.place][1] + '%'); st.className = 'sp-sub bg' + s.bg;
   }
   function styleMenu(sel) {
@@ -427,11 +434,13 @@
   function zap(d) { var l = cur.list, i = l.map(function (c) { return c.id; }).indexOf(cur.ch.id); if (l.length) tune(l[(i + d + l.length) % l.length]); }
   function tune(ch) {
     if (cur.ch && cur.ch.id && cur.ch.id !== ch.id) cur.prev = cur.ch;
-    cur.live = true; cur.ch = ch; cur.replay = null; cur.reseek = null; cur.prog = cur.next = null; cur.noGuide = false; cur.off = 0; cur.dur = 0; cur.pausedAt = 0;
-    paint(); barShow(menuOpen); nowNext(); msg('Laden…', 0);
-    get('/api/live/url/' + ch.id).then(function (r) { return E.load(r.url, 0, true, audioFor(ch)); }).then(function () { if (cur && cur.ch === ch) { msgOff('Laden…'); paint(); } })
-      .catch(function (e) { if (cur && cur.ch === ch) msg('Deze zender speelt nu niet af\n' + e.message, 0); });
+    cur.live = true; cur.ch = ch; cur.replay = null; cur.reseek = null; cur.prog = cur.next = null; cur.noGuide = false; cur.off = 0; cur.dur = 0; cur.pausedAt = 0; cur.fout = false; cur.laadt = true;
+    paint(); if (list) listMark(); else if (!gd) barShow(menuOpen); nowNext(); msg('Laden…', 0);
+    get('/api/live/url/' + ch.id).then(function (r) { return E.load(r.url, 0, true, audioFor(ch)); }).then(function () { if (cur && cur.ch === ch) { cur.laadt = false; msgOff('Laden…'); paint(); } })
+      .catch(function (e) { if (cur && cur.ch === ch) { cur.fout = true; msg('Deze zender speelt nu niet af\n' + e.message, 0); } });
   }
+  // Aangetikt in de lijst of de gids: speelt hij al, dan niet opnieuw laden.
+  function kies(ch) { if (ch.id !== cur.ch.id || cur.replay || cur.pausedAt || cur.fout || (E.paused() && !cur.laadt)) tune(ch); }
   // Geluid: groen wisselt naar het volgende spoor en onthoudt dat per zender (zoals op de JBL).
   function audioFor(ch) { try { return +(JSON.parse(localStorage.getItem('sjuul-geluid-zender') || '{}')[ch.id] || 0); } catch (e) { return 0; } }
   function nextAudio() {
@@ -506,17 +515,49 @@
   var list = null;
   function listShow() {
     var box = el.querySelector('.sl-list'), l = box.querySelector('.sl-ll'); l.innerHTML = '';
-    box.querySelector('.sl-lt').textContent = 'Zenders   ·   rechts = gids';
+    box.querySelector('.sl-lt').textContent = 'Zenders' + (window.SpelerMotor ? '   ·   rechts = gids' : '');
     cur.list.forEach(function (c) {
-      var r = h('button', { class: 'sl-li' + (c.id === cur.ch.id ? ' sl-cur' : '') }, esc((c.num || '') + '   ' + c.name));
-      r.onclick = function (e) { e.stopPropagation(); listHide(); tune(c); };
+      var r = h('button', { class: 'sl-li' }, esc((c.num || '') + '   ' + c.name));
+      r.onclick = function (e) { e.stopPropagation(); kies(c); };   // de lijst blijft staan, zodat je kunt blijven kiezen
       l.appendChild(r);
     });
-    list = { sel: Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id)) };
-    box.hidden = false; listPaint();
+    list = { sel: 0 };
+    box.hidden = false; el.classList.add('lijst-on'); listMark(); listPaint('center');
   }
-  function listPaint() { var rs = el.querySelectorAll('.sl-list .sl-li'); [].forEach.call(rs, function (r, i) { r.classList.toggle('kf', i === list.sel); }); if (rs[list.sel]) rs[list.sel].scrollIntoView({ block: 'center' }); }
-  function listHide() { list = null; if (el) el.querySelector('.sl-list').hidden = true; }
+  // De zender die speelt aanwijzen.
+  function listMark() {
+    list.sel = Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id));
+    [].forEach.call(el.querySelectorAll('.sl-list .sl-li'), function (r, i) { r.classList.toggle('sl-cur', i === list.sel); });
+    listPaint('nearest');
+  }
+  function listPaint(waar) { var rs = el.querySelectorAll('.sl-list .sl-li'); [].forEach.call(rs, function (r, i) { r.classList.toggle('kf', i === list.sel); }); if (rs[list.sel]) rs[list.sel].scrollIntoView({ block: waar || 'center' }); }
+  function listHide() { list = null; if (el) { el.querySelector('.sl-list').hidden = true; el.classList.remove('lijst-on'); } }
+
+  // Slepen om te schuiven. Met een vinger schuift de browser zelf op en neer; een muis (en een aanraakscherm dat zich als muis
+  // meldt) niet, dus dat doen we hier, met uitlopen. opzij(px) is voor de tijd in de gids. Na slepen telt de tik niet.
+  function sleep(box, opzij) {
+    var s = null, loop = 0, klaar = 0;
+    box.addEventListener('pointerdown', function (e) { if (e.button) return; cancelAnimationFrame(loop); s = { x: e.clientX, y: e.clientY, muis: e.pointerType === 'mouse', kant: '', v: 0, t: e.timeStamp }; });
+    box.addEventListener('pointermove', function (e) {
+      if (!s) return;
+      if (s.muis && !e.buttons) { s = null; return; }
+      var dx = e.clientX - s.x, dy = e.clientY - s.y;
+      if (!s.kant) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        s.kant = opzij && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; try { box.setPointerCapture(e.pointerId); } catch (x) {}
+      }
+      if (s.kant === 'x') opzij(-dx); else if (s.muis) { box.scrollTop -= dy; s.v = -dy / Math.max(1, e.timeStamp - s.t); }
+      s.x = e.clientX; s.y = e.clientY; s.t = e.timeStamp;
+    });
+    function los(e) {
+      if (!s) return;
+      if (s.kant) klaar = Date.now();
+      var v = s.kant === 'y' && s.muis && e.timeStamp - s.t < 60 ? s.v * 16 : 0; s = null;
+      (function uit() { if (Math.abs(v) < .5) return; box.scrollTop += v; v *= .95; loop = requestAnimationFrame(uit); })();
+    }
+    box.addEventListener('pointerup', los); box.addEventListener('pointercancel', los);
+    box.addEventListener('click', function (e) { if (Date.now() - klaar < 80) { e.stopPropagation(); e.preventDefault(); } }, true);
+  }
 
   // ---------- gids als raster (gelijk aan GuideView) ----------
   var gd = null, epgCache = {};
@@ -525,13 +566,20 @@
     if (!cur.list.length) return;
     listHide(); barHide();
     var now = Date.now(), row = Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id));
-    gd = { row: row, prog: 0, focus: now, win: now - now % HALF, box: h('div', { class: 'sl-guide' }) };
-    gd.box.innerHTML = '<div class="gd-hd"><div class="gd-k"></div><div class="gd-t"></div><div class="gd-w"></div><div class="gd-d"></div></div><div class="gd-times"></div><div class="gd-rows"></div>' +
+    gd = { row: row, prog: 0, at: null, win: now - now % HALF, box: h('div', { class: 'sl-guide' }) };
+    gd.box.innerHTML = '<div class="gd-hd"><div class="gd-k"></div><div class="gd-t"></div><div class="gd-w"></div><div class="gd-d"></div></div><div class="gd-times"></div><div class="gd-rows"><div class="gd-in"></div></div>' +
       '<div class="gd-hint">▲▼ zender   ◄► programma (ook terug in de tijd)   OK kijken   ↺ = terugkijken   Terug sluiten</div>' +
       '<div class="gd-tbtn"><button data-d="-1">◄</button><button data-d="1">►</button><button data-x="1">Sluiten</button></div>';
     [].forEach.call(gd.box.querySelectorAll('.gd-tbtn button'), function (b) { b.onclick = function (e) { e.stopPropagation(); if (b.getAttribute('data-x')) guideClose(); else guideMove(0, +b.getAttribute('data-d')); }; });
     el.appendChild(gd.box); el.classList.add('guide-on');
     previewRect();
+    var rows = gd.box.querySelector('.gd-rows'), van = now - 20 * 3600e3, tot = now + 6 * 3600e3 - SPAN;
+    rows.firstChild.style.height = 'calc(var(--row) * ' + cur.list.length + ')';
+    rows.addEventListener('scroll', function () { if (gd && Math.abs(guideTop() - gd.top) > 4) guideRows(); });
+    var opzij = function (px) { if (!gd) return; gd.win = Math.max(van, Math.min(tot, gd.win + px / (rows.clientWidth * .82) * SPAN)); guideTimes(); guideRows(); };
+    sleep(rows, opzij);
+    rows.addEventListener('wheel', function (e) { if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); opzij(e.deltaX); } }, { passive: false });
+    guideNaar();
     var t = Date.now(), need = cur.list.filter(function (c) { return !(epgCache[c.id] && t - epgCache[c.id].at < 10 * 60e3); });
     snap(); guidePaint();
     // Gids per zender: 20 uur terug en 6 uur vooruit, zoals op de JBL. In stukjes, zodat het snel zichtbaar is.
@@ -554,7 +602,10 @@
   }
   function guideClose() { if (!gd) return; gd.box.remove(); gd = null; el.classList.remove('guide-on'); if (E.rect) E.rect(null); }
   function progs(r) { var c = cur.list[r]; return c && epgCache[c.id] ? epgCache[c.id].l : []; }
-  function snap() { var l = progs(gd.row), i = -1; for (var k = 0; k < l.length; k++) if (l[k].end > gd.focus) { i = k; break; } gd.prog = i < 0 ? Math.max(0, l.length - 1) : i; }
+  // Andere zender: wat nu loopt, of hetzelfde tijdvak als je met links/rechts ergens anders heen ging (K.gidsKies).
+  function snap() { gd.prog = Math.max(0, K.gidsKies(progs(gd.row), gd.at, Date.now())); }
+  // Links/rechts of aanklikken: dit programma wordt het tijdvak. Wat nu loopt: weer "nu" volgen.
+  function anchor(p) { var now = Date.now(); gd.at = p && !(now >= p.start && now < p.end) ? { s: p.start, e: p.end } : null; }
   function guideMove(dRow, dProg) {
     var n = cur.list.length;
     if (dRow) { gd.row = ((gd.row + dRow) % n + n) % n; snap(); }
@@ -562,39 +613,49 @@
       var l = progs(gd.row);
       if (l.length) {
         gd.prog = Math.max(0, Math.min(l.length - 1, gd.prog + dProg));
-        var p = l[gd.prog]; gd.focus = p.start + 1;
+        var p = l[gd.prog]; anchor(p);
         if (p.start >= gd.win + SPAN - HALF) gd.win = p.start - HALF;
         if (p.start < gd.win) gd.win = p.start - p.start % HALF;
       }
     }
-    guidePaint();
+    guideNaar(); guidePaint();
   }
+  // Schuiven: de gekozen zender in het midden. guideTop: de bovenste rij die in beeld is.
+  function guideRow() { return gd.box.querySelector('.gd-in').offsetHeight / cur.list.length || 60; }
+  function guideTop() { return Math.floor(gd.box.querySelector('.gd-rows').scrollTop / guideRow()); }
+  function guideNaar() { var b = gd.box.querySelector('.gd-rows'), rh = guideRow(); b.scrollTop = Math.round((gd.row - Math.floor((Math.floor(b.clientHeight / rh) || 1) / 2)) * rh); }
   function guidePaint() {
     var b = gd.box, ch = cur.list[gd.row], p = progs(gd.row)[gd.prog], now = Date.now(), loading = !epgCache[ch.id];
     b.querySelector('.gd-k').textContent = ('Gids  ·  ' + (ch.num ? ch.num + '  ' : '') + ch.name).toUpperCase();
     b.querySelector('.gd-t').textContent = loading ? 'Gids laden…' : p ? p.title : ch.name;
     b.querySelector('.gd-w').textContent = p && p.start ? hhmm(p.start) + ' tot ' + hhmm(p.end) +
-      (now >= p.start && now < p.end ? '  ·  NU' + (ch.archive ? '  ·  OK = kijken, of vanaf begin' : '') : p.start < now && ch.archive ? '  ·  TERUGKIJKEN' : p.start < now ? '  ·  geweest, niet terug te kijken' : '') : '';
+      (now >= p.start && now < p.end ? '  ·  NU' + (ch.archive ? (window.SpelerMotor ? '  ·  OK = kijken, of vanaf begin' : '  ·  nog eens tikken: groot, of vanaf begin') : '') : p.start < now && ch.archive ? '  ·  TERUGKIJKEN' : p.start < now ? '  ·  geweest, niet terug te kijken' : '') : '';
     b.querySelector('.gd-d').textContent = p && p.desc ? p.desc : '';
-    var times = b.querySelector('.gd-times'); times.innerHTML = '';
-    for (var t = gd.win; t <= gd.win + SPAN; t += HALF) times.appendChild(h('span', { style: 'left:' + ((t - gd.win) / SPAN * 100) + '%' }, hhmm(t)));
-    var rows = b.querySelector('.gd-rows'); rows.innerHTML = '';
-    var rh = parseFloat(getComputedStyle(b).getPropertyValue('--row')) || 84, vis = Math.max(1, Math.floor((rows.clientHeight || rh * 7) / rh));
-    var top = Math.max(0, Math.min(gd.row - Math.floor(vis / 2), cur.list.length - vis));
+    guideTimes(); guideRows();
+  }
+  function guideTimes() {
+    var times = gd.box.querySelector('.gd-times'); times.innerHTML = '';
+    for (var t = Math.ceil(gd.win / HALF) * HALF; t <= gd.win + SPAN; t += HALF) times.appendChild(h('span', { style: 'left:' + ((t - gd.win) / SPAN * 100) + '%' }, hhmm(t)));
+  }
+  // Alleen de rijen in beeld tekenen, met wat extra erboven en eronder voor het schuiven ("Alle zenders" is een lange lijst).
+  function guideRows() {
+    var rows = gd.box.querySelector('.gd-in'), now = Date.now(), extra = 8, vis = Math.ceil(rows.parentNode.clientHeight / guideRow()) + 1 + 2 * extra;
+    gd.top = guideTop(); var top = Math.max(0, gd.top - extra);
+    rows.innerHTML = '';
     for (var i = 0; i < vis; i++) {
       var r = top + i, c = cur.list[r]; if (!c) break;
-      var line = h('div', { class: 'gd-gr' + (r === gd.row ? ' on' : '') }, '<div class="gd-nm">' + esc((c.num ? c.num + '  ' : '') + c.name) + '</div><div class="gd-bl"></div>');
+      var line = h('div', { class: 'gd-gr' + (r === gd.row ? ' on' : ''), style: 'top:calc(var(--row) * ' + r + ')' }, '<div class="gd-nm">' + esc((c.num ? c.num + '  ' : '') + c.name) + '</div><div class="gd-bl"></div>');
       var bl = line.querySelector('.gd-bl'), l = progs(r);
       if (!l.length) bl.appendChild(h('span', { class: 'gd-none' }, epgCache[c.id] ? 'Geen gids' : '…'));
       l.forEach(function (pr, k) {
         if (pr.end <= gd.win || pr.start >= gd.win + SPAN) return;
         var x1 = (Math.max(pr.start, gd.win) - gd.win) / SPAN * 100, x2 = (Math.min(pr.end, gd.win + SPAN) - gd.win) / SPAN * 100;
-        var blk = h('button', { class: 'gd-pb' + (r === gd.row && k === gd.prog ? ' kf' : now >= pr.start && now < pr.end ? ' now' : ''), style: 'left:' + x1 + '%;width:' + (x2 - x1) + '%' },
+        var blk = h('button', { class: 'gd-pb' + (r === gd.row && k === gd.prog ? ' kf' : now >= pr.start && now < pr.end ? ' now' : pr.end <= now ? (c.archive ? ' back' : ' past') : ''), style: 'left:' + x1 + '%;width:' + (x2 - x1) + '%' },
           '<span>' + esc((c.archive && pr.end <= now ? '↺ ' : '') + pr.title) + '</span>');
-        blk.onclick = (function (rr, kk) { return function (e) { e.stopPropagation(); if (gd.row === rr && gd.prog === kk) guideOk(); else { gd.row = rr; gd.prog = kk; gd.focus = progs(rr)[kk].start + 1; guidePaint(); } }; })(r, k);
+        blk.onclick = (function (rr, kk) { return function (e) { e.stopPropagation(); if (gd.row === rr && gd.prog === kk) guideOk(); else { gd.row = rr; gd.prog = kk; anchor(progs(rr)[kk]); if (!gd.at) kies(cur.list[rr]); guidePaint(); } }; })(r, k);   // wat nu loopt speelt meteen in het kleine beeld, de gids blijft staan
         bl.appendChild(blk);
       });
-      line.querySelector('.gd-nm').onclick = (function (rr) { return function (e) { e.stopPropagation(); gd.row = rr; snap(); guidePaint(); }; })(r);
+      line.querySelector('.gd-nm').onclick = (function (rr) { return function (e) { e.stopPropagation(); gd.row = rr; gd.at = null; snap(); kies(cur.list[rr]); guidePaint(); }; })(r);
       rows.appendChild(line);
     }
     if (now >= gd.win && now <= gd.win + SPAN) rows.appendChild(h('div', { class: 'gd-now', style: 'left:calc(var(--name) + (100% - var(--name)) * ' + ((now - gd.win) / SPAN) + ')' }));
@@ -603,7 +664,7 @@
     var ch = cur.list[gd.row], p = progs(gd.row)[gd.prog], now = Date.now();
     guideClose();
     if (p && now >= p.start && now < p.end && ch.archive) return choiceShow(ch, p);
-    if (!p || (now >= p.start && now < p.end)) return tune(ch);
+    if (!p || (now >= p.start && now < p.end)) return kies(ch);
     if (p.start < now && ch.archive && p.start > now - ch.archive * 864e5) { if (ch.id !== cur.ch.id) cur.prev = cur.ch; cur.ch = ch; cur.live = true; return replay(p, p.start); }
     tune(ch); msg(p.start < now ? 'Dit programma is niet terug te kijken' : 'Begint om ' + hhmm(p.start), 2500);
   }
@@ -618,7 +679,7 @@
   function choiceOk() {
     var c = choice; choice = null; el.querySelector('.sl-choice').hidden = true;
     if (c.ch.id !== cur.ch.id) cur.prev = cur.ch;
-    if (c.sel === 1) { cur.ch = c.ch; cur.live = true; replay(c.p, c.p.start); } else tune(c.ch);
+    if (c.sel === 1) { cur.ch = c.ch; cur.live = true; replay(c.p, c.p.start); } else kies(c.ch);
   }
   function choiceHide() { choice = null; if (el) el.querySelector('.sl-choice').hidden = true; }
 
@@ -741,6 +802,7 @@
   // ---------- openen en sluiten ----------
   function open(isLive) {
     if (!el) build();
+    E = NATIVE || WEB;   // Samsung: AVPlay voor film en live; web: browserMotor (HLS via hls.js)
     clearInterval(tickT); tickT = setInterval(tick, 250);
     el.hidden = false; el.className = 'sp ' + (isLive ? 'is-live' : 'is-vod') + (E.transparent ? ' native' : '') + (window.SpelerMotor ? '' : ' sp-touch');
     document.documentElement.classList.add('sp-open'); if (E.transparent) document.documentElement.classList.add('sp-native');
@@ -789,9 +851,17 @@
   }
 
   // key: een knop die het apparaat zelf doorgeeft (Android: zenders, kleuren, gids), met dezelfde codes als hierboven.
-  // stand(): voor testen en foutzoeken (positie, lengte, getoonde ondertitel).
+  // stand(): wat er speelt (positie, lengte, getoonde ondertitel, zender, titel). Voor paneel.js en om fouten te zoeken.
   window.Speler = { vod: vod, live: live, isOpen: function () { return !!cur; }, back: back, close: close,
-    stand: function () { return cur ? { pos: pos(), dur: cur.dur, live: !!cur.live, paused: E.paused(), sub: subShown ? subShown.t : '' } : null; },
+    stand: function () {
+      if (!cur) return null;
+      var t = cur.live ? (cur.replay || cur.prog || {}).title : el.querySelector('.sv-tt').textContent;
+      return { pos: pos(), dur: cur.dur, live: !!cur.live, paused: !!(E.paused() || cur.pausedAt), sub: subShown ? subShown.t : '', zender: cur.live ? cur.ch.name : '', titel: t || '' };
+    },
+    // Voor knoppen buiten de speler (paneel.js): zenderlijst open of dicht, en een zender verder of terug.
+    lijst: function () { if (!cur || !cur.live) return; if (list) return listHide(); guideClose(); choiceHide(); barHide(); listShow(); },
+// De lijst of gids blijft staan en loopt mee.
+    zap: function (d) { if (!cur || !cur.live || !cur.list.length) return; choiceHide(); zap(d); if (gd) { gd.row = cur.list.indexOf(cur.ch); gd.at = null; snap(); guideNaar(); guidePaint(); } },
     spoel: function (sec) { seekTo(sec); },
     key: function (c, rep) { if (cur && !el.hidden && !document.querySelector('.sheet, .overlay')) handle(c, rep); } };
 })();

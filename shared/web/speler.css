@@ -1,7 +1,7 @@
 /* Sjuul TV: de gedeelde speler (zie speler.js). Maten en kleuren gelijk aan de JBL-spelers.
    --dp is één dp van Android: op een tv-scherm (1920 breed = 960 dp) schaalt hij mee, op telefoon en iPad is het 1px.
    Licht voor zwakke tv's: geen blur, geen maskers. */
-.sp { --dp: 1px; position: fixed; inset: 0; z-index: 28; background: #000; color: #fff; font-family: Inter, system-ui, sans-serif; -webkit-user-select: none; user-select: none; overflow: hidden; }
+.sp { --dp: 1px; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 28; background: #000; color: #fff; font-family: Inter, system-ui, sans-serif; -webkit-user-select: none; user-select: none; overflow: hidden; }
 @media (min-width: 1500px) { .sp { --dp: calc(100vw / 960); } }
 .sp[hidden], .sp [hidden] { display: none !important; }
 .sp button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
@@ -9,8 +9,11 @@
 html.sp-open, html.sp-open body { overflow: hidden; }
 /* Beeld onder de pagina (AVPlay op Samsung, ExoPlayer op Android): alles doorzichtig behalve de knoppen. */
 .sp.native, html.sp-native, html.sp-native body { background: transparent !important; }
+.sp.native video { display: none; }   /* Samsung live: AVPlay tekent onder de pagina, de (lege) video mag er niet overheen */
 /* Ook kinderen die zelf visibility: visible hebben (zoals de fanart achter de hero), anders blijft dat over het beeld staan. */
-html.sp-native #app > :not(.overlay), html.sp-native #app > :not(.overlay) *, html.sp-native #tabs { visibility: hidden !important; }
+/* Samsung: AVPlay tekent onder de doorzichtige pagina, dus al het Thuis-scherm moet weg, ook losse overlays
+   (anders blijft bijvoorbeeld een Verder-kijken-kaart over de film hangen). De speler zelf staat los in document.body. */
+html.sp-native #app, html.sp-native #tabs { visibility: hidden !important; }
 /* Keuzevensters van de tv boven de speler. */
 html.sp-open .overlay { position: fixed; z-index: 40; }
 
@@ -20,7 +23,8 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sp.is-live .sp-msg { font-size: calc(28 * var(--dp)); font-weight: 700; padding: calc(16 * var(--dp)) calc(28 * var(--dp)); border-radius: calc(14 * var(--dp)); background: rgba(0,0,0,.7); }
 
 /* ---------- ondertitels: zelf getekend; grootte, dikte, achtergrond en hoogte zoals SubStyle ---------- */
-.sp-sub { position: absolute; left: 6%; right: 6%; bottom: var(--sub-place, 8%); text-align: center; font-size: max(16px, var(--sub-size, 4.7vh)); font-weight: var(--sub-weight, 500); line-height: 1.3; pointer-events: none; color: #fff; }
+/* Grootte in --dp (schaalt mee met de tv), niet in vh: op de Samsung viel vh onder de minimumgrens en bleef alles even klein. */
+.sp-sub { position: absolute; left: 6%; right: 6%; bottom: var(--sub-place, 8%); text-align: center; font-size: var(--sub-size, calc(26 * var(--dp))); font-weight: var(--sub-weight, 500); line-height: 1.3; pointer-events: none; color: #fff; }
 .sp-sub span { padding: 0 .25em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .sp-sub.bg0 span { text-shadow: 0 0 .12em #000, 0 .06em .18em #000, 0 0 .3em rgba(0,0,0,.8); }
 .sp-sub.bg1 span { text-shadow: -.05em -.05em 0 #000, .05em -.05em 0 #000, -.05em .05em 0 #000, .05em .05em 0 #000, 0 0 .2em #000; }
@@ -83,11 +87,16 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sp.is-live .sl-list:not([hidden]) { display: flex; flex-direction: column; position: absolute; left: 0; top: 0; bottom: 0; width: calc(320 * var(--dp)); background: rgba(10,13,18,.9);
   padding: calc(32 * var(--dp)) calc(12 * var(--dp)) calc(24 * var(--dp)) calc(24 * var(--dp)); }
 .sl-list .sl-lt { font-size: calc(22 * var(--dp)); font-weight: 700; padding-bottom: calc(12 * var(--dp)); }
-.sl-list .sl-ll { flex: 1; overflow-y: auto; scrollbar-width: none; }
+.sl-list .sl-ll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .sl-list .sl-ll::-webkit-scrollbar { display: none; }
 .sl-list .sl-li { display: block; width: 100%; text-align: left; font-size: calc(20 * var(--dp)); padding: calc(10 * var(--dp)) calc(14 * var(--dp)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-list .sl-li.sl-cur { color: #7fe3c4; }
 .sl-list .sl-li.kf { background: rgba(255,255,255,.25); }
+/* Webversie: het beeld naast de lijst, zodat je kunt blijven kiezen. Op een smal scherm blijft de lijst eroverheen. */
+@media (min-width: 700px) {
+  .sp.sp-touch.lijst-on video { left: calc(320 * var(--dp)); width: calc(100% - 320 * var(--dp)); }
+  .sp.sp-touch.lijst-on .sp-msg { margin-left: calc(160 * var(--dp)); }
+}
 /* Keuze bij een lopend programma: live of vanaf begin. */
 .sp.is-live .sl-choice:not([hidden]) { display: flex; gap: calc(16 * var(--dp)); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   padding: calc(20 * var(--dp)) calc(24 * var(--dp)); border-radius: calc(18 * var(--dp)); background: rgba(10,13,18,.95); }
@@ -95,7 +104,7 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sl-choice span.on { background: #fff; color: #05070a; }
 
 /* ---------- gids als raster (GuideView): kop met details, tijdlijn, rijen; beeld rechtsboven ---------- */
-.sl-guide { --name: 18%; --row: 7.8vh; position: absolute; inset: 0; background: rgba(10,13,18,.95); padding: 0 5%; }
+.sl-guide { --name: 18%; --row: 7.8vh; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(10,13,18,.95); padding: 0 5%; }
 .sp.guide-on video { z-index: 1; }
 /* Beeld onder de pagina: de gids laat een gat rechtsboven waar het beeld doorheen komt. */
 .sp.native .sl-guide { background: transparent; }
@@ -107,27 +116,30 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sl-guide .gd-d { font-size: 2.8vh; color: rgba(255,255,255,.7); margin-top: 1.2vh; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sl-guide .gd-times { position: absolute; left: calc(5% + 90% * .18); right: 5%; top: 35.5vh; height: 3vh; }
 .sl-guide .gd-times span { position: absolute; font-size: 2.4vh; color: rgba(255,255,255,.7); padding-left: 6px; }
-.sl-guide .gd-rows { position: absolute; left: 5%; right: 5%; top: 40vh; bottom: 5vh; overflow: hidden; }
-.sl-guide .gd-gr { position: relative; display: flex; height: var(--row); align-items: stretch; }
+.sl-guide .gd-rows { position: absolute; left: 5%; right: 5%; top: 40vh; bottom: 5vh; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; }
+.sl-guide .gd-rows::-webkit-scrollbar { display: none; }
+.sl-guide .gd-in { position: relative; }
+.sl-guide .gd-gr { position: absolute; left: 0; right: 0; display: flex; height: var(--row); align-items: stretch; }
 .sl-guide .gd-gr.on { background: rgba(255,255,255,.12); margin: 0 -10px; padding: 0 10px; }
 .sl-guide .gd-gr .gd-nm { width: var(--name); flex: none; display: flex; align-items: center; font-size: 2.7vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 20px; cursor: pointer; }
 .sl-guide .gd-gr.on .gd-nm { font-weight: 600; }
 .sl-guide .gd-gr .gd-bl { position: relative; flex: 1; }
 .sl-guide .gd-pb { position: absolute; top: 5px; bottom: 5px; margin-left: 3px; border-radius: 10px; background: #1b212b; font-size: 2.5vh; text-align: left; overflow: hidden; }
 .sl-guide .gd-pb span { display: block; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: calc(var(--row) - 10px); }
-.sl-guide .gd-pb.now { background: #232c3a; }
+.sl-guide .gd-pb.now { background: #2a3140; }
+.sl-guide .gd-pb.back { background: #222833; }
+.sl-guide .gd-pb.past { background: #0b0d11; color: rgba(255,255,255,.4); }
 .sl-guide .gd-pb.kf { background: #fff; color: #05070a; }
 .sl-guide .gd-none { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); font-size: 2.4vh; color: rgba(255,255,255,.7); }
 .sl-guide .gd-now { position: absolute; top: -1vh; bottom: 0; width: 4px; margin-left: -2px; background: #ff4b4b; pointer-events: none; }
 .sl-guide .gd-hint { position: absolute; left: 5%; bottom: 1.6vh; font-size: 2.2vh; color: rgba(255,255,255,.7); }
 .sl-guide .gd-tbtn { display: none; }
-/* Aanraken (telefoon, iPad): knoppen om door de tijd te gaan en te sluiten, in plaats van de hint. */
-@media (hover: none) and (pointer: coarse) {
-  .sl-guide .gd-hint, .sl-bar .sl-hint { display: none; }
-  .sl-guide .gd-tbtn { display: flex; gap: 10px; position: absolute; right: 5%; bottom: 1.2vh; }
-  .sl-guide .gd-tbtn button { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 15px; font-weight: 600; }
-  .sp .sp-rb { width: max(44px, calc(44 * var(--dp))); height: max(44px, calc(44 * var(--dp))); }
-}
+/* Webversie (aanraken of muis, geen afstandsbediening): knoppen om door de tijd te gaan en te sluiten, in plaats van de hint.
+   Op sp-touch en niet op "coarse": een aanraakscherm aan een pc (Elo-paneel) meldt zich als muis. */
+.sp.sp-touch .gd-hint, .sp.sp-touch .sl-hint { display: none; }
+.sp.sp-touch .gd-tbtn { display: flex; gap: 10px; position: absolute; right: 5%; bottom: 1.2vh; }
+.sp.sp-touch .gd-tbtn button { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 15px; font-weight: 600; }
+.sp.sp-touch .sp-rb { width: max(44px, calc(44 * var(--dp))); height: max(44px, calc(44 * var(--dp))); }
 
 /* Webversie: Terug en Home linksboven, alleen samen met de balk (zoals de andere knoppen). */
 .sp-nav { display: none; }
