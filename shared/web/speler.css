@@ -127,13 +127,12 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sl-guide .gd-now { position: absolute; top: -1vh; bottom: 0; width: 4px; margin-left: -2px; background: #ff4b4b; pointer-events: none; }
 .sl-guide .gd-hint { position: absolute; left: 5%; bottom: 1.6vh; font-size: 2.2vh; color: rgba(255,255,255,.7); }
 .sl-guide .gd-tbtn { display: none; }
-/* Aanraken (telefoon, iPad): knoppen om door de tijd te gaan en te sluiten, in plaats van de hint. */
-@media (hover: none) and (pointer: coarse) {
-  .sl-guide .gd-hint, .sl-bar .sl-hint { display: none; }
-  .sl-guide .gd-tbtn { display: flex; gap: 10px; position: absolute; right: 5%; bottom: 1.2vh; }
-  .sl-guide .gd-tbtn button { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 15px; font-weight: 600; }
-  .sp .sp-rb { width: max(44px, calc(44 * var(--dp))); height: max(44px, calc(44 * var(--dp))); }
-}
+/* Webversie (aanraken of muis, geen afstandsbediening): knoppen om door de tijd te gaan en te sluiten, in plaats van de hint.
+   Op sp-touch en niet op "coarse": een aanraakscherm aan een pc (Elo-paneel) meldt zich als muis. */
+.sp.sp-touch .gd-hint, .sp.sp-touch .sl-hint { display: none; }
+.sp.sp-touch .gd-tbtn { display: flex; gap: 10px; position: absolute; right: 5%; bottom: 1.2vh; }
+.sp.sp-touch .gd-tbtn button { padding: 8px 16px; border-radius: 999px; background: rgba(255,255,255,.16); font-size: 15px; font-weight: 600; }
+.sp.sp-touch .sp-rb { width: max(44px, calc(44 * var(--dp))); height: max(44px, calc(44 * var(--dp))); }
 
 /* Webversie: Terug en Home linksboven, alleen samen met de balk (zoals de andere knoppen). */
 .sp-nav { display: none; }

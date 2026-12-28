@@ -797,9 +797,16 @@
   }
 
   // key: een knop die het apparaat zelf doorgeeft (Android: zenders, kleuren, gids), met dezelfde codes als hierboven.
-  // stand(): voor testen en foutzoeken (positie, lengte, getoonde ondertitel).
+  // stand(): wat er speelt (positie, lengte, getoonde ondertitel, zender, titel). Voor paneel.js en om fouten te zoeken.
   window.Speler = { vod: vod, live: live, isOpen: function () { return !!cur; }, back: back, close: close,
-    stand: function () { return cur ? { pos: pos(), dur: cur.dur, live: !!cur.live, paused: E.paused(), sub: subShown ? subShown.t : '' } : null; },
+    stand: function () {
+      if (!cur) return null;
+      var t = cur.live ? (cur.replay || cur.prog || {}).title : el.querySelector('.sv-tt').textContent;
+      return { pos: pos(), dur: cur.dur, live: !!cur.live, paused: !!(E.paused() || cur.pausedAt), sub: subShown ? subShown.t : '', zender: cur.live ? cur.ch.name : '', titel: t || '' };
+    },
+    // Voor knoppen buiten de speler (paneel.js): zenderlijst open of dicht, en alles wat over het beeld ligt weg.
+    lijst: function () { if (!cur || !cur.live) return; if (list) return listHide(); guideClose(); choiceHide(); barHide(); listShow(); },
+    kaal: function () { if (!cur) return; if (menu) menuClose(); guideClose(); choiceHide(); listHide(); },
     spoel: function (sec) { seekTo(sec); },
     key: function (c, rep) { if (cur && !el.hidden && !document.querySelector('.sheet, .overlay')) handle(c, rep); } };
 })();
