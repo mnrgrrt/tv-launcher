@@ -122,9 +122,9 @@
       // live: balk (PlayerActivity), zenderlijst, keuze live/vanaf begin
       '<div class="sl-bar"><div class="sl-chan"></div><div class="sl-now"></div><div class="sl-next"></div>' +
       '<div class="sl-time"><span class="sl-ta"></span><div class="sl-pg"><i></i></div><span class="sl-tb"></span></div><div class="sl-btns"></div></div>' +
-      '<div class="sl-list" hidden><div class="sl-lt">Zenders</div><div class="sl-ll"></div></div>' +
+      '<div class="sl-list" hidden><div class="sl-lt">Zenders</div><div class="sl-cat"></div><div class="sl-ll"></div></div>' +
       '<div class="sl-choice" hidden><span>● Live</span><span>↺ Vanaf begin</span></div>');
-    sleep(el.querySelector('.sl-ll'));
+    sleep(el.querySelector('.sl-ll')); sleep(el.querySelector('.sl-list .sl-cat'), true);
     // Films en afleveringen altijd via HLS van de server (ook op de Samsung): één verbinding met de bron (Dispatcharr staat er
     // maar één toe), ondertitels lezen mee, en geluid en beeld in een vorm die elk apparaat aankan.
     // Live op de Samsung: rechtstreeks met AVPlay, dat zapt sneller.
@@ -431,7 +431,7 @@
     }).catch(function () {});
   }
   // Zappen; het vorige kanaal onthouden (knop Vorige zender).
-  function zap(d) { var l = cur.list, i = l.map(function (c) { return c.id; }).indexOf(cur.ch.id); if (l.length) tune(l[(i + d + l.length) % l.length]); }
+  function zap(d) { var l = cur.list, i = l.map(function (c) { return c.id; }).indexOf(cur.ch.id); if (i < 0 && d < 0) i = 0; if (l.length) tune(l[(i + d + l.length) % l.length]); }
   function tune(ch) {
     if (cur.ch && cur.ch.id && cur.ch.id !== ch.id) cur.prev = cur.ch;
     cur.live = true; cur.ch = ch; cur.replay = null; cur.reseek = null; cur.prog = cur.next = null; cur.noGuide = false; cur.off = 0; cur.dur = 0; cur.pausedAt = 0; cur.fout = false; cur.laadt = true;
@@ -511,6 +511,21 @@
     }, 1500);
   }
 
+  // Categorieën (Standaard, Sport, ...) boven de zenderlijst en de gids. Webversie: de Samsung kiest ze op Live tv.
+  // Kiezen verandert alleen de lijst, wat speelt blijft spelen. S.liveCat: dezelfde keuze als op het tabblad Live.
+  function soorten(box) {
+    box.innerHTML = '';
+    if (window.SpelerMotor || !S.cats) return;
+    S.cats.filter(function (c) { return c.channels.length; }).forEach(function (c) {
+      var b = h('button', { class: c.id === cur.cat ? 'on' : '' }, esc(c.name));
+      b.onclick = function (e) {
+        e.stopPropagation(); var links = box.scrollLeft; cur.cat = S.liveCat = c.id; cur.list = c.channels;
+        if (gd) { guideClose(); guideOpen(); el.querySelector('.gd-cat').scrollLeft = links; } else { listShow(); el.querySelector('.sl-list .sl-cat').scrollLeft = links; }
+      };
+      box.appendChild(b);
+    });
+    var on = box.querySelector('.on'); if (on) box.scrollLeft = on.offsetLeft - 40;
+  }
   // ---------- zenderlijst links ----------
   var list = null;
   function listShow() {
@@ -522,19 +537,19 @@
       l.appendChild(r);
     });
     list = { sel: 0 };
-    box.hidden = false; el.classList.add('lijst-on'); listMark(); listPaint('center');
+    box.hidden = false; el.classList.add('lijst-on'); soorten(box.querySelector('.sl-cat')); listMark(); listPaint('center');
   }
   // De zender die speelt aanwijzen.
   function listMark() {
-    list.sel = Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id));
-    [].forEach.call(el.querySelectorAll('.sl-list .sl-li'), function (r, i) { r.classList.toggle('sl-cur', i === list.sel); });
+    var nu = cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id); list.sel = Math.max(0, nu);
+    [].forEach.call(el.querySelectorAll('.sl-list .sl-li'), function (r, i) { r.classList.toggle('sl-cur', i === nu); });
     listPaint('nearest');
   }
   function listPaint(waar) { var rs = el.querySelectorAll('.sl-list .sl-li'); [].forEach.call(rs, function (r, i) { r.classList.toggle('kf', i === list.sel); }); if (rs[list.sel]) rs[list.sel].scrollIntoView({ block: waar || 'center' }); }
   function listHide() { list = null; if (el) { el.querySelector('.sl-list').hidden = true; el.classList.remove('lijst-on'); } }
 
   // Slepen om te schuiven. Met een vinger schuift de browser zelf op en neer; een muis (en een aanraakscherm dat zich als muis
-  // meldt) niet, dus dat doen we hier, met uitlopen. opzij(px) is voor de tijd in de gids. Na slepen telt de tik niet.
+  // meldt) niet, dus dat doen we hier, met uitlopen. opzij(px) is voor de tijd in de gids; true: de balk zelf schuift opzij. Na slepen telt de tik niet.
   function sleep(box, opzij) {
     var s = null, loop = 0, klaar = 0;
     box.addEventListener('pointerdown', function (e) { if (e.button) return; cancelAnimationFrame(loop); s = { x: e.clientX, y: e.clientY, muis: e.pointerType === 'mouse', kant: '', v: 0, t: e.timeStamp }; });
@@ -546,7 +561,7 @@
         if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
         s.kant = opzij && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'; try { box.setPointerCapture(e.pointerId); } catch (x) {}
       }
-      if (s.kant === 'x') opzij(-dx); else if (s.muis) { box.scrollTop -= dy; s.v = -dy / Math.max(1, e.timeStamp - s.t); }
+      if (s.kant === 'x') { if (opzij !== true) opzij(-dx); else if (s.muis) box.scrollLeft -= dx; } else if (s.muis) { box.scrollTop -= dy; s.v = -dy / Math.max(1, e.timeStamp - s.t); }
       s.x = e.clientX; s.y = e.clientY; s.t = e.timeStamp;
     });
     function los(e) {
@@ -567,12 +582,12 @@
     listHide(); barHide();
     var now = Date.now(), row = Math.max(0, cur.list.map(function (c) { return c.id; }).indexOf(cur.ch.id));
     gd = { row: row, prog: 0, at: null, win: now - now % HALF, box: h('div', { class: 'sl-guide' }) };
-    gd.box.innerHTML = '<div class="gd-hd"><div class="gd-k"></div><div class="gd-t"></div><div class="gd-w"></div><div class="gd-d"></div></div><div class="gd-times"></div><div class="gd-rows"><div class="gd-in"></div></div>' +
+    gd.box.innerHTML = '<div class="gd-hd"><div class="gd-k"></div><div class="gd-t"></div><div class="gd-w"></div><div class="gd-d"></div></div><div class="gd-cat sl-cat"></div><div class="gd-times"></div><div class="gd-rows"><div class="gd-in"></div></div>' +
       '<div class="gd-hint">▲▼ zender   ◄► programma (ook terug in de tijd)   OK kijken   ↺ = terugkijken   Terug sluiten</div>' +
       '<div class="gd-tbtn"><button data-d="-1">◄</button><button data-d="1">►</button><button data-x="1">Sluiten</button></div>';
     [].forEach.call(gd.box.querySelectorAll('.gd-tbtn button'), function (b) { b.onclick = function (e) { e.stopPropagation(); if (b.getAttribute('data-x')) guideClose(); else guideMove(0, +b.getAttribute('data-d')); }; });
     el.appendChild(gd.box); el.classList.add('guide-on');
-    previewRect();
+    previewRect(); soorten(gd.box.querySelector('.gd-cat')); sleep(gd.box.querySelector('.gd-cat'), true);
     var rows = gd.box.querySelector('.gd-rows'), van = now - 20 * 3600e3, tot = now + 6 * 3600e3 - SPAN;
     rows.firstChild.style.height = 'calc(var(--row) * ' + cur.list.length + ')';
     rows.addEventListener('scroll', function () { if (gd && Math.abs(guideTop() - gd.top) > 4) guideRows(); });
@@ -843,7 +858,7 @@
     cats.then(function (cs) {
       var c = cs.filter(function (x) { return x.id === catId; })[0] || cs.filter(function (x) { return x.id === 'alle'; })[0] || cs[0] || { channels: [] };
       var all = cs.reduce(function (l, x) { return l.concat(x.channels); }, []);
-      cur.list = c.channels.length ? c.channels : all;
+      cur.list = c.channels.length ? c.channels : all; cur.cat = c.id;
       var ch = cur.list.filter(function (x) { return String(x.id) === String(chId); })[0] || all.filter(function (x) { return String(x.id) === String(chId); })[0] || cur.ch;
       if (!start) return tune(ch);
       cur.ch = ch; replay({ title: title, start: start, end: end }, start);
