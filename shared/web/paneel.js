@@ -15,7 +15,7 @@
     if (!huis || domein(new URL(van).hostname) !== huis) return;
   } catch (e) { return; }
 
-  var KNOP = { op: 38, neer: 40, gids: 458, pauze: 10252, vorige: 10190 };   // zelfde codes als in speler.js
+  var KNOP = { gids: 458, pauze: 10252, vorige: 10190 };   // zelfde codes als in speler.js
   var vorig = '';
   function meld(altijd) {
     var s = Speler.stand(), o = { sjuul: 'stand', open: !!s, live: !!(s && s.live), pauze: !!(s && s.paused), zender: (s && s.zender) || '', titel: (s && s.titel) || '' }, t = JSON.stringify(o);
@@ -30,11 +30,9 @@
     var open = Speler.isOpen();
     if (d.knop === 'zenders') { if (open) Speler.lijst(); else window.__live(); }
     else if (d.knop === 'terug') window.__back();
-    else if (Object.prototype.hasOwnProperty.call(KNOP, d.knop) && open) {
-      // Zappen gaat altijd over de zender, ook als de lijst of de gids nog openstaat.
-      if (d.knop === 'op' || d.knop === 'neer') Speler.kaal();
-      Speler.key(KNOP[d.knop]);
-    }
+    else if (d.knop === 'op') Speler.zap(1);
+    else if (d.knop === 'neer') Speler.zap(-1);
+    else if (Object.prototype.hasOwnProperty.call(KNOP, d.knop) && open) Speler.key(KNOP[d.knop]);
     setTimeout(meld, 60);
   });
   setInterval(meld, 1000); meld(true);

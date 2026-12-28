@@ -87,11 +87,16 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sp.is-live .sl-list:not([hidden]) { display: flex; flex-direction: column; position: absolute; left: 0; top: 0; bottom: 0; width: calc(320 * var(--dp)); background: rgba(10,13,18,.9);
   padding: calc(32 * var(--dp)) calc(12 * var(--dp)) calc(24 * var(--dp)) calc(24 * var(--dp)); }
 .sl-list .sl-lt { font-size: calc(22 * var(--dp)); font-weight: 700; padding-bottom: calc(12 * var(--dp)); }
-.sl-list .sl-ll { flex: 1; overflow-y: auto; scrollbar-width: none; }
+.sl-list .sl-ll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .sl-list .sl-ll::-webkit-scrollbar { display: none; }
 .sl-list .sl-li { display: block; width: 100%; text-align: left; font-size: calc(20 * var(--dp)); padding: calc(10 * var(--dp)) calc(14 * var(--dp)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sl-list .sl-li.sl-cur { color: #7fe3c4; }
 .sl-list .sl-li.kf { background: rgba(255,255,255,.25); }
+/* Webversie: het beeld naast de lijst, zodat je kunt blijven kiezen. Op een smal scherm blijft de lijst eroverheen. */
+@media (min-width: 700px) {
+  .sp.sp-touch.lijst-on video { left: calc(320 * var(--dp)); width: calc(100% - 320 * var(--dp)); }
+  .sp.sp-touch.lijst-on .sp-msg { margin-left: calc(160 * var(--dp)); }
+}
 /* Keuze bij een lopend programma: live of vanaf begin. */
 .sp.is-live .sl-choice:not([hidden]) { display: flex; gap: calc(16 * var(--dp)); position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
   padding: calc(20 * var(--dp)) calc(24 * var(--dp)); border-radius: calc(18 * var(--dp)); background: rgba(10,13,18,.95); }
@@ -111,8 +116,10 @@ html.sp-open .overlay { position: fixed; z-index: 40; }
 .sl-guide .gd-d { font-size: 2.8vh; color: rgba(255,255,255,.7); margin-top: 1.2vh; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .sl-guide .gd-times { position: absolute; left: calc(5% + 90% * .18); right: 5%; top: 35.5vh; height: 3vh; }
 .sl-guide .gd-times span { position: absolute; font-size: 2.4vh; color: rgba(255,255,255,.7); padding-left: 6px; }
-.sl-guide .gd-rows { position: absolute; left: 5%; right: 5%; top: 40vh; bottom: 5vh; overflow: hidden; }
-.sl-guide .gd-gr { position: relative; display: flex; height: var(--row); align-items: stretch; }
+.sl-guide .gd-rows { position: absolute; left: 5%; right: 5%; top: 40vh; bottom: 5vh; overflow: hidden auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; }
+.sl-guide .gd-rows::-webkit-scrollbar { display: none; }
+.sl-guide .gd-in { position: relative; }
+.sl-guide .gd-gr { position: absolute; left: 0; right: 0; display: flex; height: var(--row); align-items: stretch; }
 .sl-guide .gd-gr.on { background: rgba(255,255,255,.12); margin: 0 -10px; padding: 0 10px; }
 .sl-guide .gd-gr .gd-nm { width: var(--name); flex: none; display: flex; align-items: center; font-size: 2.7vh; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 20px; cursor: pointer; }
 .sl-guide .gd-gr.on .gd-nm { font-weight: 600; }
