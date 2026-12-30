@@ -346,8 +346,7 @@
     items.forEach(function (it) { bt.appendChild(F(h('button', { class: 'btn' }, esc(it[0])), function () { closeOverlay(); it[1](); })); });
     d.appendChild(bt); openOverlay(d);
   }
-  // Merklogo's voor de app-tegels (zoals CleanFrame e.d. doen): een wit logo of de naam op een gekleurde tegel.
-  // Alleen gebruikt als het apparaat geen eigen brede banner geeft (de JBL heeft die wel, de Samsung niet).
+  // Terugval voor de app-tegels als er geen banner (JBL) en geen echt logo is: een wit logo of de naam op een gekleurde tegel.
   // Logovormen (netflix, youtube, ziggo, odido) uit de open set Simple Icons (CC0); de rest een nette naamtegel.
   var MERK = {
     netflix: { c: '#E50914', p: 'm5.398 0 8.348 23.602c2.346.059 4.856.398 4.856.398L10.113 0H5.398zm8.489 0v9.172l4.715 13.33V0h-4.715zM5.398 1.5V24c1.873-.225 2.81-.312 4.715-.398V14.83L5.398 1.5z' },
@@ -367,18 +366,20 @@
     var th = t.querySelector('.thumb');
     if (x.app.input) { t.classList.add('hdmi'); return t; }
     if (x.app.banner) { th.style.backgroundImage = "url('" + x.app.banner + "')"; return t; }   // JBL: de eigen brede banner
-    var m = MERK[x.svc.key];
-    if (m) {   // merklogo of naam op een gekleurde tegel (als het apparaat geen banner geeft, zoals de Samsung)
-      t.classList.add('merk'); th.style.background = m.c;
-      th.innerHTML = m.p ? '<svg class="ml" viewBox="0 0 24 24" fill="#fff"><path d="' + m.p + '"/></svg>' : '<b class="mt">' + esc(x.svc.name) + '</b>';
-      return t;
-    }
-    // Geen banner en geen merklogo: het eigen icoon netjes in het midden, anders de naam.
-    var ic = x.app.icon;
-    t.classList.add('icon');
-    th.innerHTML = ic ? '<img class="ai" alt="" src="' + esc(ic) + '">' : '<b class="an">' + esc(x.svc.name) + '</b>';
-    var im = th.querySelector('.ai');
-    if (im) im.onerror = function () { th.innerHTML = '<b class="an">' + esc(x.svc.name) + '</b>'; };
+    // Geen banner (Samsung): het echte logo. Eerst dat van TMDB (scherp en in kleur), dan het icoon van de app zelf.
+    // Lukt geen van beide, dan het witte merklogo of de naam op een gekleurde tegel.
+    // YouTube slaat dit over: met TizenTube zou je dan het logo van TizenTube zien.
+    var m = MERK[x.svc.key], logo = S.logos && S.logos[x.svc.key];
+    var bron = x.svc.key === 'youtube' ? [] : [logo ? img(logo.replace('/w92/', '/w300/')) : '', x.app.icon].filter(Boolean);
+    (function volgende() {
+      var src = bron.shift();
+      t.classList.toggle('icon', !!src || !m); t.classList.toggle('merk', !src && !!m);
+      th.style.background = src ? '' : m ? m.c : '';
+      if (src) {
+        th.innerHTML = '<img class="ai" alt="" src="' + esc(src) + '">';
+        th.firstChild.onerror = volgende;
+      } else th.innerHTML = m && m.p ? '<svg class="ml" viewBox="0 0 24 24" fill="#fff"><path d="' + m.p + '"/></svg>' : '<b class="' + (m ? 'mt' : 'an') + '">' + esc(x.svc.name) + '</b>';
+    })();
     return t;
   }
   // Tegel terug naar het Samsung-startscherm (tv-instellingen, Art Mode, bronnen). Alleen op de Samsung.

@@ -145,7 +145,7 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .app-tile.merk .ml { width: 42%; max-width: 104px; height: auto; }
 .app-tile.merk .mt { color: #fff; font-size: 26px; font-weight: 800; letter-spacing: -.01em; padding: 0 14px; text-align: center; line-height: 1.1; }
 .app-tile.icon .thumb { overflow: hidden; display: flex; align-items: center; justify-content: center; background: #14171d; }
-.app-tile.icon .ai { width: 66%; max-width: 150px; height: 70%; object-fit: contain; }
+.app-tile.icon .ai { width: auto; max-width: 84%; height: 74%; object-fit: contain; border-radius: 16px; }
 .app-tile.icon .an { font-size: 24px; font-weight: 700; padding: 0 14px; text-align: center; }
 /* HDMI-ingang: geen logo, wel een rustige tegel met de naam die het apparaat doorgeeft */
 .app-tile.hdmi .thumb { background: linear-gradient(135deg, #2b2e36, #16171b); display: flex; align-items: center; justify-content: center; }
@@ -273,7 +273,6 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .tv-samsung .sl-guide .gd-w, .tv-samsung .sl-guide .gd-d { font-size: 3.1vh; }
 /* Logo's en app-tegels terug naar hun gewone grootte (--klein = 1 gedeeld door de vergroting). */
 .view-groot .app-tile { width: calc(220px * var(--klein)); }
-.view-groot .app-tile.icon .ai { max-width: calc(150px * var(--klein)); }
 .view-groot .app-tile.merk .ml { max-width: calc(104px * var(--klein)); }
 .view-groot .app-tile.hdmi .thumb::before { width: calc(64px * var(--klein)); height: calc(64px * var(--klein)); }
 .view-groot .hero .logo { max-width: calc(520px * var(--klein)); max-height: calc(170px * var(--klein)); }
