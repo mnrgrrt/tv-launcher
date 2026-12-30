@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>MTV</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } #v, #v iframe, iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }</style>
+</head>
+<body>
+<div id="v"></div>
+<script>
+// De speler van MTV: speelt clips van YouTube, meer niet. Knoppen, kanalen en titels staan in thuis.js (screens.clips).
+// Een aparte pagina, omdat YouTube wil weten welke website hem opent (anders fout 153). Op de Samsung staan de schermen
+// op de tv zelf, zonder webadres. Deze pagina komt daar van tv-serverr en heeft dus wel een adres.
+// Erin:  { doe: 'kanaal', slug, lijst, eigen, vast, kies } | volgende | vorige | pauze | stop
+// Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | bijna (id) | fout (tekst, code, id)
+(function () {
+  'use strict';
+  var ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
+  if (ouder === window) return;   // los geopend: niets te doen
+  function meld(o) { ouder.postMessage(o, '*'); }
+  function lees(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
+  function schrijf(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+
+  // De lijst van de site: { kanaal: [YouTube-nummer, ...] }. Een dag geldig zolang de pagina open is.
+  function haalLijst(u) {
+    if (!LIJST[u] || Date.now() - lijstT > 864e5) {
+      lijstT = Date.now();
+      LIJST[u] = tijd(fetch(u), 20000).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+      LIJST[u].catch(function () { delete LIJST[u]; });
+    }
+    return LIJST[u];
+  }
+  function tijd(p, ms) { return Promise.race([p, new Promise(function (ok, nee) { setTimeout(function () { nee(new Error('duurt te lang')); }, ms); })]); }
+  var api = null;
+  function haalYt() {
+    if (!api) {
+      api = tijd(new Promise(function (ok, nee) {
+        window.onYouTubeIframeAPIReady = ok;
+        var s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api';
+        s.onerror = function () { nee(new Error('niet bereikbaar')); }; document.head.appendChild(s);
+      }), 20000);
+      api.catch(function () { api = null; });
+    }
+    return api;
+  }
+  function husselen(l) { var a = l.slice(), n, j, t; for (n = a.length - 1; n > 0; n--) { j = Math.floor(Math.random() * (n + 1)); t = a[n]; a[n] = a[j]; a[j] = t; } return a; }
+
+  // Lange clips (vanaf 10 minuten): onthouden waar je was, zodat je een concert in delen kunt kijken.
+  function bewaarPlek(id, t, d) {
+    if (d < 600 || t < 60) return;
+    var o = lees('clips-verder');
+    if (d - t < 60) delete o[id]; else o[id] = { t: Math.floor(t), om: Date.now() };
+    Object.keys(o).sort(function (a, b) { return o[b].om - o[a].om; }).slice(100).forEach(function (k) { delete o[k]; });
+    schrijf('clips-verder', o);
+  }
+  function plek(id) { var v = lees('clips-verder')[id]; return v ? Math.max(0, v.t - 5) : 0; }
+
+  function kanaal(o) {
+    var mijn = ++beurt; mis = 0; clearTimeout(wacht); nu = ''; if (klaar) yt.stopVideo();
+    var lijst = o.eigen ? Promise.resolve(o.eigen) : haalLijst(o.lijst).then(function (j) { return Array.isArray(j[o.slug]) ? j[o.slug] : []; }, function () { throw new Error('De lijst met clips is nu niet op te halen.'); });
+    Promise.all([lijst, haalYt().catch(function () { throw new Error('YouTube is nu niet te bereiken.'); })]).then(function (r) {
+      if (mijn !== beurt) return;
+      ids = r[0].filter(function (x) { return /^[\w-]{11}$/.test(x); });
+      if (!ids.length) throw new Error('Dit kanaal heeft nu geen clips.');
+      schud = !o.vast; rij = schud ? husselen(ids) : ids.slice(); i = -1;
+      if (o.kies && ids.indexOf(o.kies) >= 0) { rij = rij.filter(function (x) { return x !== o.kies; }); rij.unshift(o.kies); }
+      stap(1);
+    }).catch(function (e) { if (mijn === beurt) meld({ clips: 'fout', tekst: e.message }); });
+  }
+  function stap(d) {
+    if (!rij.length) return;
+    i += d;
+    if (i < 0) i = 0;
+    if (i >= rij.length) { i = 0; if (schud) rij = husselen(ids); }
+    speel(rij[i]);
+  }
+  function speel(id) {
+    nu = id; draait = false; gemeld = ''; bijna = '';
+    meld({ clips: 'clip', id: id, titel: '' });
+    if (klaar) yt.loadVideoById({ videoId: id, startSeconds: plek(id) });
+    else if (!yt) {
+      // Zonder cookies van YouTube: wat hier speelt telt niet mee voor aanbevelingen.
+      yt = new YT.Player('v', { host: 'https://www.youtube-nocookie.com', videoId: id, width: '100%', height: '100%',
+        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1, start: plek(id), origin: location.origin },
+        events: { onReady: function () { klaar = true; if (nu !== id) yt.loadVideoById({ videoId: nu, startSeconds: plek(nu) }); else yt.playVideo(); },
+          onStateChange: function (e) { staat(e.data); }, onError: function (e) { fout(e.data); }, onApiChange: geenTekst } });
+    }
+    clearTimeout(wacht); wacht = setTimeout(function () { if (!draait) fout('start niet'); }, 45000);
+  }
+  // Clip weg of niet toegestaan buiten YouTube: door naar de volgende. Acht op rij, of 153 (YouTube weigert ons): stoppen en melden.
+  function fout(code) {
+    if (code === 153 || ++mis >= 8) { beurt++; clearTimeout(wacht); meld({ clips: 'fout', tekst: 'YouTube speelt hier nu niets af.', code: String(code), id: nu }); return; }
+    stap(1);
+  }
+  // Ondertiteling uit: YouTube zet die soms zelf aan.
+  function geenTekst() { try { yt.setOption('captions', 'track', {}); yt.unloadModule('captions'); } catch (e) {} }
+  function staat(n) {
+    if (n === 0) { if (draait) { var o = lees('clips-verder'); if (o[nu]) { delete o[nu]; schrijf('clips-verder', o); } stap(1); } return; }
+    if (n === 1) {
+      draait = true; mis = 0; geenTekst();
+      var v = yt.getVideoData ? yt.getVideoData() : null;
+      if (v && v.title && v.video_id === nu && gemeld !== nu) { gemeld = nu; meld({ clips: 'clip', id: nu, titel: v.title, kanaal: v.author || '' }); }
+    }
+    if (n === 1 || n === 2) meld({ clips: 'stand', speelt: n === 1 });
+  }
+  setInterval(function () {
+    if (!klaar || !draait || yt.getPlayerState() !== 1) return;
+    var t = yt.getCurrentTime(), d = yt.getDuration();
+    bewaarPlek(nu, t, d);
+    if (d > 60 && d - t < 14 && bijna !== nu) { bijna = nu; meld({ clips: 'bijna', id: nu }); }
+  }, 5000);
+
+  window.addEventListener('message', function (e) {
+    if (e.source !== ouder || !e.data) return;
+    var o = e.data;
+    if (o.doe === 'kanaal') kanaal(o);
+    else if (o.doe === 'volgende') { mis = 0; stap(1); }
+    else if (o.doe === 'vorige') { mis = 0; stap(-1); }
+    else if (o.doe === 'pauze' && klaar) { if (yt.getPlayerState() === 1) yt.pauseVideo(); else yt.playVideo(); }
+    else if (o.doe === 'stop') { beurt++; clearTimeout(wacht); if (klaar) yt.pauseVideo(); }
+  });
+  meld({ clips: 'klaar' });
+})();
+</script>
+</body>
+</html>

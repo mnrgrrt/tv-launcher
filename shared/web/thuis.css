@@ -347,3 +347,27 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .saver .sv-tx .w { font-size: 30px; opacity: .85; }
 .saver .sv-tx.mid { left: 50%; top: 50%; bottom: auto; transform: translate(-50%, -50%); align-items: center; }
 .saver .sv-tx.mid b { font-size: 190px; }
+
+/* MTV (screens.clips): het beeld schermvullend, titel linksonder, kanaal rechtsboven. Kanalen in vijf kolommen over het beeld. */
+.clips { background: #000; }
+.clips iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+.clips .c-vlak { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: none; border: 0; opacity: 0; }
+.clips .c-lab { position: absolute; right: 80px; top: 54px; font-size: 32px; font-weight: 700; opacity: .8; text-shadow: 2px 2px 0 rgba(0,0,0,.8); }
+.clips .c-tit { position: absolute; left: 90px; bottom: 90px; max-width: 1150px; font-size: 48px; font-weight: 700; line-height: 1.18; text-shadow: 3px 3px 0 #000, 4px 4px 8px rgba(0,0,0,.85); opacity: 0; transition: opacity .5s; }
+.clips .c-tit.aan { opacity: 1; }
+.clips .c-mid { position: absolute; left: 50%; top: 50%; max-width: 1200px; transform: translate(-50%, -50%); padding: 18px 34px; border-radius: 16px; background: rgba(14,14,16,.86); font-size: 30px; text-align: center; }
+.clips.kiest .c-lab, .clips.kiest .c-tit, .clips.kiest .c-mid { visibility: hidden; }
+.clips .c-kies { position: absolute; top: 0; right: 0; bottom: 0; left: 0; padding: 48px 70px 0; display: flex; background: rgba(10,10,12,.93); }
+.clips .c-kies[hidden], .clips .c-mid[hidden] { display: none; }
+.clips .c-kol { width: 20%; padding-right: 18px; box-sizing: border-box; }
+.clips .c-kies h3 { font-size: 22px; font-weight: 600; margin: 0 0 14px 14px; opacity: .6; white-space: nowrap; }
+.clips .c-k { display: block; width: 100%; height: 56px; padding: 0 14px; border: 0; border-radius: 12px; background: none; color: #fff; text-align: left; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
+.clips .c-k b { font-weight: 500; }
+.clips .c-k span { margin-left: 16px; opacity: .6; font-size: 22px; }
+.clips .c-k.on { color: #ffc46b; }
+.clips .c-k.focus { background: #fff; color: #111; }
+.clips .c-kies.lijst { display: block; }
+.clips .c-ses { height: 880px; overflow: hidden; width: 1000px; }
+.view-groot .clips .c-kies { padding-top: 30px; }
+.view-groot .clips .c-k { height: 53px; font-size: 24px; padding: 0 10px; }
+.view-groot .clips .c-ses { height: 800px; }

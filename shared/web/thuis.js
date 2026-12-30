@@ -208,6 +208,7 @@
     lib: SVG('<path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.5 1-4 15-3.5-1z"/>'),
     apps: SVG('<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'),
     land: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>'),
+    clips: SVG('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
     settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/>')
   };
   function openSidebar() {
@@ -235,8 +236,8 @@
       if (!l.length) return;
       svcBox.insertBefore(h('div', { class: 'hd' }, 'Diensten'), tail[0]);   // diensten vóór Alle apps en Instellingen
       l.forEach(function (x) {
-        var logo = (S.logos && S.logos[x.svc.key]) || x.app.icon || x.app.banner;
-        svcBox.insertBefore(F(h('button', { class: 'it' }, (logo ? '<i class="sv" style="' + bg(logo) + '"></i>' : '<i class="sv hdmi"></i>') + '<span>' + esc(x.svc.name) + '</span>'), function () { closeOverlay(); openService(x); }, close), tail[0]);
+        var logo = (S.logos && S.logos[x.svc.key]) || x.app.icon || x.app.banner, eigen = x.app.scherm && NAVICON[x.app.scherm];
+        svcBox.insertBefore(F(h('button', { class: 'it' }, (eigen || (logo ? '<i class="sv" style="' + bg(logo) + '"></i>' : '<i class="sv hdmi"></i>')) + '<span>' + esc(x.svc.name) + '</span>'), function () { closeOverlay(); openService(x); }, close), tail[0]);
       });
     });
     // Alle apps en Instellingen staan onderaan in hetzelfde scrollende blok als de diensten.
@@ -357,7 +358,8 @@
     videoland: { c: '#E6007E' },
     skyshowtime: { c: '#1B1340' },
     npo: { c: '#E4610F' },
-    withlove: { c: '#E6336A' }
+    withlove: { c: '#E6336A' },
+    mtv: { c: '#5B2BD9' }
   };
 
   function appTile(x, onfocus) {
@@ -370,7 +372,7 @@
     // Lukt geen van beide, dan het witte merklogo of de naam op een gekleurde tegel.
     // YouTube slaat dit over: met TizenTube zou je dan het logo van TizenTube zien.
     var m = MERK[x.svc.key], logo = S.logos && S.logos[x.svc.key];
-    var bron = x.svc.key === 'youtube' ? [] : [logo ? img(logo.replace('/w92/', '/w300/')) : '', x.app.icon].filter(Boolean);
+    var bron = x.svc.key === 'youtube' || x.app.scherm ? [] : [logo ? img(logo.replace('/w92/', '/w300/')) : '', x.app.icon].filter(Boolean);
     (function volgende() {
       var src = bron.shift();
       t.classList.toggle('icon', !!src || !m); t.classList.toggle('merk', !src && !!m);
@@ -464,7 +466,8 @@
   }
   function installedServices() {
     return matchedApps().then(function (apps) {
-      var l = apps.concat(hdmiInputs());
+      // MTV zit in Sjuul TV zelf, maar doet mee als dienst: zo kun je de tegel net als een app verbergen, verplaatsen of hernoemen.
+      var l = apps.concat({ svc: { key: 'mtv', name: 'MTV' }, app: { scherm: 'clips' } }, hdmiInputs());
       reportTiles(l);
       // Per tv (beheerpagina of HDMI op de tv zelf): eigen naam en verborgen.
       var c = tileConf();
@@ -523,7 +526,7 @@
     }));
     d.appendChild(bt); paint(); openOverlay(d);
   }
-  function openService(x) { if (!N) return; if (x.app.input) N.openInput(x.app.input); else N.launch(x.app.pkg); }
+  function openService(x) { if (x.app.scherm) return go(x.app.scherm); if (!N) return; if (x.app.input) N.openInput(x.app.input); else N.launch(x.app.pkg); }
   // In- of uitgeplugd: het beginscherm opnieuw opbouwen (alleen als je daar bent en niets open hebt).
   window.__inputs = function () { if (current && current.name === 'home' && !overlay) go('home', current.args, true); };
   // Vaste volgorde: eerst HDMI, dan tv kijken (Ziggo, Odido), dan WithLove, dan de rest zoals in services.json.
@@ -536,6 +539,121 @@
     var rank = function (k) { var i = order.indexOf(k); if (i >= 0) return i; if (/^hdmi:/.test(k)) return -1; var j = FIRST.indexOf(k); return 100 + (j < 0 ? 50 : j); };
     return l.filter(function (x) { return all || /^hdmi:/.test(x.svc.key) || hide.indexOf(x.svc.key) < 0; }).slice().sort(function (a, b) { return rank(a.svc.key) - rank(b.svc.key); });
   }
+
+  // ---------- MTV: clips van YouTube, per kanaal ----------
+  // Kanalen staan in clips.json, de speler is clips.html (in een venster, zie daar waarom). Bediening: links/rechts vorige en
+  // volgende clip, omhoog/omlaag ander kanaal, OK pauze, Terug de kanalen en nog eens Terug weg.
+  function clipsAdres() {
+    var u = new URL('clips.html', document.baseURI);
+    return /^https?:$/.test(u.protocol) ? u.href : (N ? N.base() : '') + '/app/clips.html';   // schermen uit het pakket van de Samsung: geen webadres
+  }
+  // "Artiest - Nummer (Official Video)" wordt { w: artiest, t: nummer }.
+  function clipNaam(titel, kanaal) {
+    var kaal = function (x) { return x.replace(/^["'\u201c\u2018]+|["'\u201d\u2019]+$/g, '').trim(); };
+    var s = titel.replace(/\s*[([][^)\]]*\b(official|officiel|video|videoclip|audio|lyrics?|remaster(ed)?|hd|hq|4k|uhd|\d{3,4}p|mtv|vevo|clip|promo|upgrade)\b[^)\]]*[)\]]/gi, '')
+      .replace(/\s*[|/~]*\s*\b(official (music |hd |4k )*video|music video|hd|hq|4k)\s*$/i, '').replace(/\s+/g, ' ').trim() || titel;
+    var m = s.match(/^(.{1,80}?)\s+[-\u2013\u2014|]+\s+(.+)$/) || s.match(/^([^:]{1,60}):\s+(.+)$/) || s.match(/^(.{1,60}?)\s+["\u201c](.+?)["\u201d]/);
+    if (m) return { w: kaal(m[1]), t: kaal(m[2]) };
+    var eigen = /(VEVO| - Topic)$/i;   // dit YouTube-kanaal is van de artiest zelf
+    return { w: eigen.test(kanaal) ? kanaal.replace(eigen, '').replace(/([a-z])([A-Z])/g, '$1 $2').trim() : '', t: kaal(s) };
+  }
+  screens.clips = function (a) {
+    var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-mid" hidden></div>');
+    var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid');
+    var fr = h('iframe', { src: clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
+    el.insertBefore(fr, el.firstChild);
+    var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0;
+    var stuur = function (o) { if (klaar) fr.contentWindow.postMessage(o, '*'); else straks = o; };
+    var melding = function (t) { mid.textContent = t || ''; mid.hidden = !t; };
+    var toon = function (ms) {
+      if (!clip) return;
+      tit.innerHTML = [clip.w, clip.t, clip.j].filter(Boolean).map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('');
+      tit.classList.add('aan'); clearTimeout(titT); if (ms) titT = setTimeout(function () { tit.classList.remove('aan'); }, ms);
+    };
+    // Onzichtbare knop over het beeld: zolang die gekozen is, doen de pijltjes wat hierboven staat.
+    var vlak = F(h('button', { class: 'c-vlak' }), function () {
+      if (kapot) { if (N && kapot.id) N.openUrl('https://www.youtube.com/watch?v=' + kapot.id); return; }
+      stuur({ doe: 'pauze' });
+    }, { move: function (dir) {
+      if (dir === 'up' || dir === 'down') zet(nu + (dir === 'up' ? 1 : -1));
+      else if (!kapot) stuur({ doe: dir === 'right' ? 'volgende' : 'vorige' });
+      return true;
+    } });
+    el.appendChild(vlak); el.appendChild(menuEl);
+    var kiezer = function (open) {
+      menuEl.hidden = !open; vlak.disabled = open; el.classList.toggle('kiest', open);
+      vlak.style.display = open ? 'none' : '';
+      if (open) kanalen(); else focus(vlak);
+    };
+    var knop = function (naam, sub, on, ok) { return F(h('button', { class: 'c-k' + (on ? ' on' : '') }, '<b>' + esc(naam) + '</b>' + (sub ? '<span>' + esc(sub) + '</span>' : '')), ok); };
+    function kanalen(bij) {
+      menuEl.innerHTML = ''; menuEl.className = 'c-kies';
+      if (!doos) return;
+      var n = 0, doel = null;
+      doos.groepen.forEach(function (g) {
+        var kol = h('div', { class: 'c-kol' }, '<h3>' + esc(g.naam) + '</h3>');
+        g.kanalen.forEach(function (k) {
+          var j = n++, b = knop(k[0], '', j === nu, function () { if (doos.eigen[k[1]]) sessies(j); else zet(j); });
+          if (j === (bij == null ? Math.max(0, nu) : bij)) doel = b;
+          kol.appendChild(b);
+        });
+        menuEl.appendChild(kol);
+      });
+      menuEl._terug = null; focus(doel);
+    }
+    // Eigen kanalen (concerten, 2 Meter Sessies): eerst kiezen welke, of alles door elkaar.
+    function sessies(j) {
+      var k = alle[j], box = h('div', { class: 'vscroll c-ses' });
+      menuEl.innerHTML = '<h3>' + esc(k[0]) + '</h3>'; menuEl.className = 'c-kies lijst';
+      box.appendChild(knop('Alles door elkaar', '', false, function () { zet(j); }));
+      doos.eigen[k[1]].slice().sort(function (x, y) { return x[1].localeCompare(y[1]); }).forEach(function (x) {
+        box.appendChild(knop(x[1], [x[3], x[2]].filter(Boolean).join(', '), false, function () { zet(j, x[0]); }));
+      });
+      menuEl.appendChild(box); menuEl._terug = function () { kanalen(j); }; focus(box.firstChild);
+    }
+    function zet(j, kies) {
+      nu = (j + alle.length) % alle.length; var k = alle[nu], eigen = doos.eigen[k[1]];
+      kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); melding('Even laden');
+      lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
+      stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
+      kiezer(false);
+      if (!K.kept('clips-uitleg', 365 * 864e5)) { K.keep('clips-uitleg', 1); toast('Links en rechts: andere clip. Omhoog en omlaag: ander kanaal. OK: pauze. Terug: alle kanalen.', 9000); }
+    }
+    function bericht(e) {
+      if (!el.isConnected) { opruimen(); return; }
+      if (e.source !== fr.contentWindow || !e.data || !e.data.clips) return;
+      var o = e.data;
+      if (o.clips === 'klaar') { klaar = true; if (straks) { stuur(straks); straks = null; } }
+      else if (o.clips === 'clip') {
+        if (!o.titel) { clip = null; tit.classList.remove('aan'); return; }
+        var ei = (doos.eigen[alle[nu][1]] || []).filter(function (x) { return x[0] === o.id; })[0];
+        clip = ei ? { w: ei[1], t: ei[3] || alle[nu][0], j: ei[2] } : clipNaam(o.titel, o.kanaal || '');
+        toon(12000);
+      }
+      else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; melding(speelt ? '' : 'Pauze'); toon(speelt ? 5000 : 0); }
+      else if (o.clips === 'bijna') toon(10000);
+      else if (o.clips === 'fout') { speelt = false; kapot = o; melding(o.tekst + (o.code ? ' (' + o.code + ')' : '') + (o.id ? ' OK opent de clip in YouTube.' : ' Kies een ander kanaal.')); }
+    }
+    // App naar de achtergrond: clip op pauze. Klikt YouTube zich naar voren, dan krijgt de afstandsbediening de knoppen terug.
+    function weg() { if (document.hidden) { if (el.isConnected) stuur({ doe: 'stop' }); else opruimen(); } }
+    var wacht = setInterval(function () { if (!el.isConnected) return opruimen(); if (document.activeElement === fr) { fr.blur(); window.focus(); } }, 700);
+    function opruimen() { clearInterval(wacht); clearTimeout(titT); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
+    window.addEventListener('message', bericht); document.addEventListener('visibilitychange', weg);
+    S.clips = { el: el, speelt: function () { return el.isConnected && speelt; } };
+    a._onback = function () {
+      if (menuEl.hidden) { kiezer(true); return true; }
+      if (menuEl._terug) { menuEl._terug(); return true; }
+      return false;
+    };
+    fetch('clips.json').then(function (r) { return r.json(); }).then(function (j) {
+      if (!el.isConnected) return;
+      doos = j; j.groepen.forEach(function (g) { alle = alle.concat(g.kanalen); });
+      var laatst = K.kept('clips-kanaal', 365 * 864e5);
+      alle.forEach(function (k, n) { if (k[1] === laatst) nu = n; });
+      kiezer(true);
+    }, function () { melding('De kanalen zijn nu niet te laden.'); });
+    return el;
+  };
 
   // ---------- herinneringen ----------
   function toggleReminder(ch, p, catId) {
@@ -1557,7 +1675,7 @@
     idleT = setTimeout(saverStart, sp.delay * 60e3);
   }
   function saverStart() {
-    if ((window.Speler && Speler.isOpen()) || saverEl) return idleReset();
+    if ((window.Speler && Speler.isOpen()) || saverEl || (S.clips && S.clips.speelt())) return idleReset();
     var sp = saverPrefs(), layers = [h('div', { class: 'sv-bg' }), h('div', { class: 'sv-bg' })], txt = h('div', { class: 'sv-tx' + (sp.src === 'klok' ? ' mid' : '') }, '<b></b><span class="d"></span><span class="w"></span>');
     saverEl = h('div', { class: 'saver' }); layers.forEach(function (l) { saverEl.appendChild(l); }); saverEl.appendChild(txt);
     saverEl.onclick = saverStop; document.body.appendChild(saverEl);
