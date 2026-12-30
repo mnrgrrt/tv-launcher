@@ -253,6 +253,24 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .view-groot .guide { top: 340px; bottom: 40px; }
 .view-groot .g-row { height: 48px; }   /* 15% lager: nog een zender erbij, letters blijven even groot */
 .view-groot .g-ch img { height: 26px; }
+/* Samsung (The Frame): grotere letters in de gids, minder zenders in beeld. Rijhoogte hoort bij gidsMaat() in thuis.js. */
+.tv-samsung .g-row { height: 76px; }
+.tv-samsung.view-groot .g-row { height: 70px; }
+.tv-samsung .g-ch, .tv-samsung .g-day { width: 290px; }
+.tv-samsung .g-ch { font-size: 26px; }
+.tv-samsung .g-ch img { width: 56px; height: 38px; }
+.tv-samsung .g-p { font-size: 26px; }
+.tv-samsung .g-head { height: 44px; font-size: 24px; }
+.tv-samsung .g-day.pill { font-size: 24px; }
+.tv-samsung .g-clip { top: 52px; }
+.tv-samsung .g-info { top: 190px; height: 252px; }
+.tv-samsung.view-groot .g-info { top: 180px; height: 150px; }
+.tv-samsung .g-info .kicker { font-size: 21px; }
+.tv-samsung .g-info .desc { font-size: 25px; }
+/* Gids in de speler: zelfde rijen, grotere letters */
+.tv-samsung .sl-guide .gd-pb, .tv-samsung .sl-guide .gd-gr .gd-nm { font-size: 3.1vh; }
+.tv-samsung .sl-guide .gd-times span { font-size: 2.8vh; }
+.tv-samsung .sl-guide .gd-w, .tv-samsung .sl-guide .gd-d { font-size: 3.1vh; }
 /* Logo's en app-tegels terug naar hun gewone grootte (--klein = 1 gedeeld door de vergroting). */
 .view-groot .app-tile { width: calc(220px * var(--klein)); }
 .view-groot .app-tile.icon .ai { max-width: calc(150px * var(--klein)); }

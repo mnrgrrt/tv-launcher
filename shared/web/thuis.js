@@ -22,6 +22,7 @@
     de.style.width = b.style.width = W + 'px'; de.style.height = b.style.height = H + 'px';
     b.classList.toggle('view-compact', f > 1);
     b.classList.toggle('view-groot', f < 1);
+    b.classList.toggle('tv-samsung', !!(N && N.samsungHome));   // grotere letters in de gids (thuis.css)
     // Bij Groter blijven logo's en app-tegels even groot als bij Normaal: alleen de tekst moet groter.
     b.style.setProperty('--klein', f < 1 ? String(f) : '1');
     // Alleen in een gewone browser (geen tv) nog verkleinen als het venster kleiner is.
@@ -776,7 +777,12 @@
   }
 
   // ---------- live tv met gids ----------
-  var PX = 5.4, SPAN = 280;  // pixels per minuut, minuten in beeld
+  // Pixels per minuut, minuten in beeld, hoogte van een rij (gelijk aan .g-row: hoogte + marge).
+  // Samsung: grotere letters, dus minder zenders en minder tijd in beeld (458 = randen en zenderkolom).
+  function gidsMaat() {
+    var c = document.body.classList, groot = c.contains('view-groot');
+    return c.contains('tv-samsung') ? { px: 7, span: Math.floor((W - 458) / 7), rij: groot ? 76 : 82 } : { px: 5.4, span: 280, rij: groot ? 54 : 62 };
+  }
   screens.live = function (args) {
     var el = h('div', { class: 'screen' }); el.appendChild(topbar('live'));
     var pills = h('div', { style: 'position:absolute;left:80px;right:80px;top:130px;display:flex;gap:10px;overflow:hidden' });
@@ -836,7 +842,7 @@
       d.appendChild(box); openOverlay(d); focus(d.querySelector('#day-cur') || box.firstChild);
     }
     function drawGuide(cat) {
-      var now = Date.now();
+      var now = Date.now(), maat = gidsMaat(), PX = maat.px, SPAN = maat.span, ROWH = maat.rij;
       if (!st.from) { var d = new Date(now); d.setMinutes(d.getMinutes() < 30 ? 0 : 30, 0, 0); st.from = d.getTime() - 60 * 60000; }
       var from = st.from, to = from + SPAN * 60000, x = function (t) { return (t - from) / 60000 * PX; };
       guide.innerHTML = '';
@@ -850,7 +856,6 @@
       head.appendChild(times); guide.appendChild(head);
       var clip = h('div', { class: 'g-clip' }), body = h('div', { class: 'g-body' }); clip.appendChild(body); guide.appendChild(clip);
       // De gekozen zender blijft net onder het midden staan; de lijst schuift eronder door.
-      var ROWH = document.body.classList.contains('view-groot') ? 54 : 62;   // moet gelijk zijn aan .g-row (hoogte + marge)
       var scrollTo = function (i) { var vis = Math.max(3, Math.floor(clip.clientHeight / ROWH)), top = Math.max(0, Math.min(i - Math.floor(vis / 2), chans.length - vis)); body.style.transform = 'translateY(' + (-top * ROWH) + 'px)'; };
       var chans = cat.channels.slice(0, 120);
       // Per zender de programma-knoppen, voor omhoog/omlaag op tijd (K.gidsKies) i.p.v. op wat er toevallig recht onder staat.
