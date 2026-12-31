@@ -115,17 +115,9 @@
     if (d > 60 && d - t < 14 && bijna !== nu) { bijna = nu; meld({ clips: 'bijna', id: nu }); }
   }, 5000);
 
-  // Geluid hoort altijd vol aan te staan (de tv regelt het volume). Staat de speler toch op stil of zachter, dan zetten we het terug
-  // en tellen we dat, zodat op pauze te zien is of het geluid hier wegviel of in de tv zelf.
-  var hersteld = 0;
-  function geluid() {
-    try {
-      var stil = yt.isMuted(), v = yt.getVolume();
-      if (stil || v < 100) { hersteld++; yt.unMute(); yt.setVolume(100); }
-      return 'geluid ' + (stil ? 'uit' : 'aan') + ' ' + v + ', hersteld ' + hersteld + ', beeld ' + (yt.getPlaybackQuality() || '?');
-    } catch (e) { return ''; }
-  }
-  setInterval(function () { if (klaar && draait) meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0, info: geluid() }); }, 1000);
+  // Geluid hoort altijd vol aan te staan (de tv regelt het volume). Staat de speler toch op stil of zachter, dan zetten we het terug.
+  function geluid() { try { if (yt.isMuted() || yt.getVolume() < 100) { yt.unMute(); yt.setVolume(100); } } catch (e) {} }
+  setInterval(function () { if (klaar && draait) { geluid(); meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0 }); } }, 1000);
 
   window.addEventListener('message', function (e) {
     if (e.source !== ouder || !e.data) return;

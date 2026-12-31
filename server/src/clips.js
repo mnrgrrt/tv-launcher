@@ -1,10 +1,8 @@
-// MTV via TizenTube of de YouTube-app: van een kanaal een losse YouTube-afspeellijst maken.
-// De clips per kanaal komen van wantmymtv.org. YouTube maakt zelf een tijdelijke lijst van hooguit 50 nummers
-// (/watch_videos), zonder sleutel of account. De tv kan dat niet zelf: die mag het antwoord van YouTube niet lezen.
+// MTV: de clips van een kanaal met hun titels. De clips per kanaal komen van wantmymtv.org, de titels van YouTube (met de sleutel).
 import { db, S } from './db.js';
 import { json, enc } from './http.js';
 
-const LIJST = 'https://wantmymtv.org/public/mtv-playlists.json', DAG = 864e5, MAX = 50;
+const LIJST = 'https://wantmymtv.org/public/mtv-playlists.json', DAG = 864e5;
 const ID = /^[\w-]{11}$/;
 let bewaard = null, om = 0;
 
@@ -24,7 +22,6 @@ async function kanalen() {
   }
   return bewaard;
 }
-const husselen = l => { const a = l.slice(); for (let n = a.length - 1; n > 0; n--) { const j = Math.floor(Math.random() * (n + 1)); [a[n], a[j]] = [a[j], a[n]]; } return a; };
 
 async function vanKanaal(slug) {
   if (!/^[\w-]{1,40}$/.test(String(slug || ''))) throw Object.assign(new Error('Onbekend kanaal'), { status: 400 });
@@ -64,27 +61,4 @@ export async function namen({ slug }) {
     await bezig.get(slug); b = bekend();
   }
   return { clips: ids.map(id => b.get(id)).filter(r => r && r.title).map(r => [r.id, r.title, r.channel, r.secs]) };
-}
-
-/** { slug } of { ids } (eigen lijst), vast = niet door elkaar, kies = deze clip eerst. Geeft { v, list }; list is leeg als YouTube geen lijst wil maken. */
-export async function start({ slug, ids, vast, kies }) {
-  const eigen = Array.isArray(ids);
-  let goed = eigen ? ids.slice(0, 500).filter(x => typeof x === 'string' && ID.test(x)) : await vanKanaal(slug);
-  // Clips waarvan we weten dat ze weg zijn overslaan.
-  const b = bekend(), levend = goed.filter(id => !b.has(id) || b.get(id).title);
-  if (levend.length) goed = levend;
-  if (!goed.length) throw Object.assign(new Error('Dit kanaal heeft nu geen clips'), { status: 404 });
-  let rij = vast ? goed : husselen(goed);
-  if (goed.includes(kies)) rij = [kies, ...rij.filter(x => x !== kies)];
-  rij = rij.slice(0, MAX);
-  return { v: rij[0], list: rij.length > 1 ? await afspeellijst(rij) : '' };
-}
-async function afspeellijst(rij) {
-  try {
-    // SOCS=CAI: "alles weigeren" bij de cookievraag, anders stuurt YouTube ons daar eerst heen. Niet doorklikken: de lijst staat al in het adres.
-    const r = await fetch('https://www.youtube.com/watch_videos?video_ids=' + rij.join(','), { redirect: 'manual', headers: { Cookie: 'SOCS=CAI', 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(10e3) });
-    const m = /[?&]list=([\w-]{10,60})/.exec(r.headers.get('location') || '');
-    if (!m) console.error('clips: YouTube gaf geen lijst (' + r.status + ')');
-    return m ? m[1] : '';
-  } catch (e) { console.error('clips:', e.message); return ''; }
 }
