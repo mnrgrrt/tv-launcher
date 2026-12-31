@@ -1,6 +1,7 @@
 // MTV: de clips van een kanaal met hun titels. De clips per kanaal komen van wantmymtv.org, de titels van YouTube (met de sleutel).
 import { db, S } from './db.js';
 import { json, enc } from './http.js';
+import { inhoud } from './clipkanalen.js';
 
 const LIJST = 'https://wantmymtv.org/public/mtv-playlists.json', DAG = 864e5;
 const ID = /^[\w-]{11}$/;
@@ -51,7 +52,8 @@ async function haalTitels(ids) {
 }
 /** Alle clips van een kanaal met naam: { clips: [[id, titel, YouTube-kanaal, seconden], ...] }. */
 export async function namen({ slug }) {
-  const ids = (await vanKanaal(slug)).slice(0, MAX_NAMEN);
+  const eigen = /^eigen-/.test(slug || '') ? await inhoud(slug) : null;
+  const ids = (eigen ? eigen.ids : await vanKanaal(slug)).slice(0, MAX_NAMEN);
   if (!ids.length) throw Object.assign(new Error('Dit kanaal heeft nu geen clips'), { status: 404 });
   let b = bekend(); const mis = ids.filter(id => !b.has(id));
   if (mis.length) {
@@ -60,5 +62,5 @@ export async function namen({ slug }) {
     if (!bezig.has(slug)) bezig.set(slug, haalTitels(mis).finally(() => bezig.delete(slug)));
     await bezig.get(slug); b = bekend();
   }
-  return { clips: ids.map(id => b.get(id)).filter(r => r && r.title).map(r => [r.id, r.title, r.channel, r.secs]) };
+  return { clips: ids.map(id => b.get(id)).filter(r => r && r.title && (!eigen || r.secs >= eigen.secs)).map(r => [r.id, r.title, r.channel, r.secs]) };
 }

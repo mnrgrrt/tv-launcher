@@ -369,9 +369,9 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .clips .c-lijn { flex: 1; height: 8px; margin: 0 22px; border-radius: 4px; background: rgba(255,255,255,.3); overflow: hidden; }
 .clips .c-lijn i { display: block; height: 100%; width: 0; background: #fff; }
 .clips.kiest .c-lab, .clips.kiest .c-balk, .clips.kiest .c-tit, .clips.kiest .c-mid { visibility: hidden; }
-.clips .c-kies { position: absolute; top: 0; right: 0; bottom: 0; left: 0; padding: 48px 70px 0; display: flex; background: rgba(10,10,12,.93); }
+.clips .c-kies { overflow: hidden; scroll-behavior: auto; position: absolute; top: 0; right: 0; bottom: 0; left: 0; padding: 48px 70px 0; display: flex; background: rgba(10,10,12,.93); }
 .clips .c-kies[hidden], .clips .c-mid[hidden] { display: none !important; }   /* ook als de lijst zelf een andere display heeft */
-.clips .c-kol { width: 20%; padding-right: 18px; box-sizing: border-box; }
+.clips .c-kol { width: 19%; flex-shrink: 0; max-height: 100%; overflow: hidden; scroll-behavior: auto; padding: 0 18px 24px 0; box-sizing: border-box; }   /* iets smaller dan een vijfde: zo zie je dat er rechts meer is */
 .clips .c-kies h3 { font-size: 22px; font-weight: 600; margin: 0 0 14px 14px; opacity: .6; white-space: nowrap; }
 .clips .c-k { display: block; width: 100%; height: 56px; padding: 0 14px; border: 0; border-radius: 12px; background: none; color: #fff; text-align: left; font-size: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-sizing: border-box; }
 .clips .c-k b { font-weight: 500; }

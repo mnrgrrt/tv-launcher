@@ -669,7 +669,7 @@
       var n = 0, doel = null, kols = [];
       doos.groepen.forEach(function (g, x) {
         var rij = kols[x] = [];
-        var kol = h('div', { class: 'c-kol' }, '<h3>' + esc(g.naam) + '</h3>');
+        var kol = h('div', { class: 'c-kol vscroll' }, '<h3>' + esc(g.naam) + '</h3>');
         g.kanalen.forEach(function (k) {
           var j = n++, b = knop(k[0], '', j === nu, function () { clipsVan(j); });
           if (j === (bij == null ? Math.max(0, nu) : bij)) doel = b;
@@ -680,6 +680,8 @@
             if (naar && naar[y]) focus(naar[y]);
             return true;
           };
+          // Meer kolommen dan er passen: schuiven tot de gekozen kolom helemaal in beeld is.
+          b._onfocus = function () { var l = kol.offsetLeft, r = l + kol.offsetWidth; if (l < menuEl.scrollLeft + 70) menuEl.scrollLeft = Math.max(0, l - 70); else if (r > menuEl.scrollLeft + menuEl.clientWidth - 70) menuEl.scrollLeft = r - menuEl.clientWidth + 70; };
           rij.push(b); kol.appendChild(b);
         });
         menuEl.appendChild(kol);
@@ -730,7 +732,7 @@
         var per = {}; l.forEach(function (o) { var c = /^[a-z]/.test(o.k) ? o.k[0].toUpperCase() : '#'; (per[c] = per[c] || []).push(o); });
         Object.keys(per).sort().forEach(function (c) { links(c, String(per[c].length), function () { focus(re.querySelector('.c-k')); }, function () { toonLijst(per[c]); }); });
         toonLijst(per[Object.keys(per).sort()[0]]);
-      }).catch(function (e) { if (li.isConnected) re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px;white-space:normal">' + esc('De namen zijn er nu niet: ' + e.message + '. Door elkaar afspelen kan wel.') + '</div>'; });
+      }).catch(function (e) { if (li.isConnected) re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px;white-space:normal">' + esc('De namen zijn er nu niet: ' + e.message + '.' + (/^eigen-/.test(k[1]) ? '' : ' Door elkaar afspelen kan wel.')) + '</div>'; });
     }
     // Naam van een clip uit onze eigen lijst. YouTube geeft de titel niet altijd.
     function bekend(id) {
@@ -744,8 +746,13 @@
       kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding(klaar ? 'Even laden' : 'Speler laden');
       clearTimeout(startT); if (!klaar) startT = setTimeout(function () { if (!klaar && el.isConnected) { kapot = {}; melding('De speler van MTV komt niet van tv-serverr. Kies Instellingen, Over Sjuul TV, Schermen bijwerken.'); } }, 25000);
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
-      haalClips(k).catch(function () {});   // voor de namen in beeld
-      stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
+      var speel = function (ids) { stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: ids, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' }); };
+      var clips = haalClips(k);   // ook voor de namen in beeld
+      if (/^eigen-/.test(k[1])) {   // eigen kanaal van de beheerpagina: welke clips erin zitten weet alleen tv-serverr
+        var mijn = nu; stuur({ doe: 'stop' });
+        clips.then(function (l) { if (nu === mijn && el.isConnected) speel(l.map(function (x) { return x.id; })); },
+          function (e) { if (nu === mijn && el.isConnected) { kapot = {}; melding(e.message + '. Kies een ander kanaal.'); } });
+      } else { clips.catch(function () {}); speel(eigen ? eigen.map(function (x) { return x[0]; }) : null); }
       kiezer(false);
       if (!K.kept('clips-uitleg3', 365 * 864e5)) { K.keep('clips-uitleg3', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: clip of kanaal kiezen.', 12000); }
     }
@@ -775,8 +782,16 @@
       if (menuEl._terug) { menuEl._terug(); return true; }
       return false;
     };
-    fetch('clips.json').then(function (r) { return r.json(); }).then(function (j) {
+    // Vaste kanalen uit clips.json, met de eigen kanalen van de beheerpagina ervoor (of erbij, als de kolom al bestaat).
+    Promise.all([fetch('clips.json').then(function (r) { return r.json(); }), get('/api/clips/channels').catch(function () { return []; })]).then(function (r) {
       if (!el.isConnected) return;
+      var j = r[0], extra = [];
+      r[1].forEach(function (k) {
+        var zelfde = function (g) { return g.naam === k.group; }, g = j.groepen.filter(zelfde)[0] || extra.filter(zelfde)[0];
+        if (!g) extra.push(g = { naam: k.group, kanalen: [] });
+        g.kanalen.push([k.name, k.slug]); if (k.fixed) j.opVolgorde.push(k.slug);
+      });
+      j.groepen = extra.concat(j.groepen);
       laadSpeler();
       if (j.logo) { var im = h('img', { src: j.logo, alt: '' }); im.onerror = function () { im.remove(); }; im.onload = function () { lab.classList.add('metlogo'); }; el.insertBefore(im, lab.nextSibling); im.className = 'c-logo'; }
       doos = j; j.groepen.forEach(function (g) { alle = alle.concat(g.kanalen); });
