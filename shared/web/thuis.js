@@ -144,6 +144,10 @@
 
   function F(el, ok, opts) { el.classList.add('f'); el._ok = ok; if (opts) { el._long = opts.long; el._onfocus = opts.focus; el._move = opts.move; if (opts.group) el.dataset.group = opts.group; } return el; }
 
+  // Samsung: welke schermen nu draaien. Meteen bij het laden bewaren, want de schil zet er straks misschien al nieuwere neer.
+  var schermen = N && N.samsungHome ? schermenBewaard() : null;
+  if (schermen) schermen = { version: schermen.version, base: schermen.base };
+
   // ---------- schermen en terug ----------
   var stack = [], overlay = null, current = null;
   var screens = {};
@@ -1850,6 +1854,7 @@
     } else {
       main.appendChild(h('h2', { style: 'font-size:36px;margin-bottom:10px' }, 'Over Sjuul TV'));
       main.appendChild(h('div', { class: 'listrow' }, '<b>Versie</b><span class="dim">Sjuul TV ' + esc(N ? N.appVersion() : 'browser') + '</span>'));
+      if (N && N.samsungHome) row('Schermen bijwerken', schermen ? (schermen.base === '/app-test/' ? 'Testkanaal' : 'Gewone schermen') + ', ' + schermen.version : 'Uit het pakket', schermenBijwerken);
       if (K.can.update) row('Zoeken naar een nieuwe versie', '', function () {
         toast('Even kijken…');
         native('checkUpdate').then(function (t) {
@@ -1866,6 +1871,20 @@
     }
     return el;
   };
+  // Samsung: de schermen staan op de tv zelf en de schil (tizen/sjuul-tizen.js) haalt pas na een echte start nieuwe op. Samsung
+  // houdt de app op de achtergrond actief, dus dat kan lang duren. Deze knop doet het meteen: ophalen, op dezelfde plek en in
+  // dezelfde vorm bewaren als de schil (sjuul.schermen), en de app opnieuw laden.
+  function schermenBewaard() { try { var b = JSON.parse(localStorage.getItem('sjuul.schermen') || 'null'); return b && b.wgt === N.appVersion() ? b : null; } catch (e) { return null; } }
+  function schermenBijwerken() {
+    toast('Even kijken…');
+    var b = schermenBewaard(), draait = schermen ? schermen.version : '';
+    get('/api/screens?have=' + encodeURIComponent(b ? b.version : '')).then(function (r) {
+      if (r.files && r.files['index.html']) localStorage.setItem('sjuul.schermen', JSON.stringify({ wgt: N.appVersion(), version: r.version, base: r.base, files: r.files }));
+      else if (r.version === draait) return toast('Je hebt de nieuwste schermen.');
+      toast('Nieuwe schermen opgehaald. Sjuul TV laadt opnieuw.', 5000);
+      setTimeout(function () { location.reload(); }, 1200);
+    }).catch(function (e) { toast('Bijwerken lukt niet: ' + e.message, 8000); });
+  }
   screens.apps = function () {
     var el = h('div', { class: 'screen' }, '<div style="position:absolute;left:80px;top:50px"><h1 style="font-size:44px">Alle apps</h1></div>');
     var sc = h('div', { class: 'scroll', style: 'top:130px' }), inner = h('div', { class: 'scroll-inner' }), g = h('div', { class: 'grid', style: 'grid-template-columns:repeat(6,240px);gap:26px 22px' });
