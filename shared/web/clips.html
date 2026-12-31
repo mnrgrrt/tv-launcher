@@ -12,8 +12,8 @@
 // De speler van MTV: speelt clips van YouTube, meer niet. Knoppen, kanalen en titels staan in thuis.js (screens.clips).
 // Een aparte pagina, omdat YouTube wil weten welke website hem opent (anders fout 153). Op de Samsung staan de schermen
 // op de tv zelf, zonder webadres. Deze pagina komt daar van tv-serverr en heeft dus wel een adres.
-// Erin:  { doe: 'kanaal', slug, lijst, eigen, vast, kies } | volgende | vorige | pauze | stop
-// Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | bijna (id) | fout (tekst, code, id)
+// Erin:  { doe: 'kanaal', slug, lijst, eigen, vast, kies } | volgende | vorige | pauze | stop | { doe: 'spoel', naar }
+// Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
 (function () {
   'use strict';
   var ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
@@ -48,9 +48,10 @@
 
   // Lange clips (vanaf 10 minuten): onthouden waar je was, zodat je een concert in delen kunt kijken.
   function bewaarPlek(id, t, d) {
-    if (d < 600 || t < 60) return;
+    if (d < 600) return;
     var o = lees('clips-verder');
-    if (d - t < 60) delete o[id]; else o[id] = { t: Math.floor(t), om: Date.now() };
+    if (t < 60 && !o[id]) return;
+    if (t < 60 || d - t < 60) delete o[id]; else o[id] = { t: Math.floor(t), om: Date.now() };
     Object.keys(o).sort(function (a, b) { return o[b].om - o[a].om; }).slice(100).forEach(function (k) { delete o[k]; });
     schrijf('clips-verder', o);
   }
@@ -111,6 +112,8 @@
     if (d > 60 && d - t < 14 && bijna !== nu) { bijna = nu; meld({ clips: 'bijna', id: nu }); }
   }, 5000);
 
+  setInterval(function () { if (klaar && draait) meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0 }); }, 1000);
+
   window.addEventListener('message', function (e) {
     if (e.source !== ouder || !e.data) return;
     var o = e.data;
@@ -118,6 +121,7 @@
     else if (o.doe === 'volgende') { mis = 0; stap(1); }
     else if (o.doe === 'vorige') { mis = 0; stap(-1); }
     else if (o.doe === 'pauze' && klaar) { if (yt.getPlayerState() === 1) yt.pauseVideo(); else yt.playVideo(); }
+    else if (o.doe === 'spoel') { if (klaar && draait && o.id === nu) yt.seekTo(Math.max(0, +o.naar || 0), true); }
     else if (o.doe === 'stop') { beurt++; clearTimeout(wacht); if (klaar) yt.pauseVideo(); }
   });
   meld({ clips: 'klaar' });

@@ -542,7 +542,8 @@
 
   // ---------- MTV: clips van YouTube, per kanaal ----------
   // Kanalen staan in clips.json, de speler is clips.html (in een venster, zie daar waarom). Bediening: links/rechts vorige en
-  // volgende clip, omhoog/omlaag ander kanaal, OK pauze, Terug de kanalen en nog eens Terug weg.
+  // volgende clip, omhoog/omlaag ander kanaal, OK pauze, OK vasthouden volgende clip, Terug de kanalen en nog eens Terug weg.
+  // Bij een lange clip (vanaf 10 minuten, zoals een concert) en op pauze is links/rechts spoelen. De spoelknoppen doen dat altijd.
   function clipsAdres() {
     var u = new URL('clips.html', document.baseURI);
     return /^https?:$/.test(u.protocol) ? u.href : (N ? N.base() : '') + '/app/clips.html';   // schermen uit het pakket van de Samsung: geen webadres
@@ -558,17 +559,42 @@
     return { w: eigen.test(kanaal) ? kanaal.replace(eigen, '').replace(/([a-z])([A-Z])/g, '$1 $2').trim() : '', t: kaal(s) };
   }
   screens.clips = function (a) {
-    var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-mid" hidden></div>');
-    var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid');
+    var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-balk"><span></span><div class="c-lijn"><i></i></div><span></span></div><div class="c-mid" hidden></div>');
+    var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid'), balk = el.querySelector('.c-balk');
     var fr = h('iframe', { src: clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
     el.insertBefore(fr, el.firstChild);
-    var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0;
+    var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0, tijd = { id: '', t: 0, d: 0 }, sp = null, spoelT = 0, stil = 0;
     var stuur = function (o) { if (klaar) fr.contentWindow.postMessage(o, '*'); else straks = o; };
     var melding = function (t) { mid.textContent = t || ''; mid.hidden = !t; };
+    var lang = function () { return tijd.d >= 600; };
+    var uur = function (s) { s = Math.max(0, Math.floor(s)); var u = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (u ? u + ':' + K.pad(m) : m) + ':' + K.pad(s % 60); };
+    var tekenBalk = function () {
+      var t = sp ? sp.t : tijd.t;
+      balk.firstChild.textContent = uur(t); balk.lastChild.textContent = uur(tijd.d);
+      balk.querySelector('i').style.width = (tijd.d ? Math.min(100, t / tijd.d * 100) : 0) + '%';
+      balk.classList.toggle('aan', !!tijd.d && (!!sp || (tit.classList.contains('aan') && (lang() || !speelt))));
+    };
+    // Spoelen: elke druk telt op, vasthouden gaat sneller. Pas als je even stopt springt het beeld, anders laadt YouTube steeds opnieuw.
+    var spoel = function (r) {
+      if (!tijd.d) return;
+      if (!sp) sp = { t: tijd.t, van: tijd.t, n: 0 };
+      sp.n++;
+      sp.t = Math.max(0, Math.min(tijd.d - 3, sp.t + r * (lang() ? (sp.n > 20 ? 120 : sp.n > 8 ? 60 : 30) : 10)));
+      var v = Math.round(sp.t - sp.van);
+      melding((r < 0 ? '\u25c4\u25c4  ' : '\u25ba\u25ba  ') + uur(sp.t) + '   (' + (v < 0 ? '-' : '+') + uur(Math.abs(v)) + ')');
+      toon(0); tekenBalk();
+      clearTimeout(spoelT); spoelT = setTimeout(function () {
+        stuur({ doe: 'spoel', id: tijd.id, naar: sp.t });
+        tijd.t = sp.t; sp = null; stil = Date.now() + 1500;   // oude tijden die nog onderweg zijn even negeren
+        melding(speelt ? '' : 'Pauze'); toon(speelt ? 4000 : 0); tekenBalk();
+      }, 700);
+    };
+    var spoelWeg = function () { clearTimeout(spoelT); sp = null; tijd = { id: '', t: 0, d: 0 }; tekenBalk(); };
     var toon = function (ms) {
       if (!clip) return;
       tit.innerHTML = [clip.w, clip.t, clip.j].filter(Boolean).map(function (x) { return '<div>' + esc(x) + '</div>'; }).join('');
-      tit.classList.add('aan'); clearTimeout(titT); if (ms) titT = setTimeout(function () { tit.classList.remove('aan'); }, ms);
+      tit.classList.add('aan'); clearTimeout(titT); if (ms) titT = setTimeout(function () { tit.classList.remove('aan'); tekenBalk(); }, ms);
+      tekenBalk();
     };
     // Onzichtbare knop over het beeld: zolang die gekozen is, doen de pijltjes wat hierboven staat.
     var vlak = F(h('button', { class: 'c-vlak' }), function () {
@@ -576,9 +602,23 @@
       stuur({ doe: 'pauze' });
     }, { move: function (dir) {
       if (dir === 'up' || dir === 'down') zet(nu + (dir === 'up' ? 1 : -1));
-      else if (!kapot) stuur({ doe: dir === 'right' ? 'volgende' : 'vorige' });
+      else if (kapot) return true;
+      else if (tijd.d && (sp || lang() || !speelt)) spoel(dir === 'right' ? 1 : -1);
+      else stuur({ doe: dir === 'right' ? 'volgende' : 'vorige' });
       return true;
-    } });
+    }, long: function () { if (!kapot) stuur({ doe: 'volgende' }); } });
+    // Losse knoppen op de afstandsbediening: spoelen, afspelen en pauze, zender op en neer.
+    var toets = function (e) {
+      if (!el.isConnected) return opruimen();
+      if (overlay || !menuEl.hidden || kapot) return;
+      var c = e.keyCode;
+      if (c === 417 || c === 412) spoel(c === 417 ? 1 : -1);
+      else if (c === 10252 || (c === 415 && !speelt) || (c === 19 && speelt)) stuur({ doe: 'pauze' });
+      else if (c === 427 || c === 428) zet(nu + (c === 427 ? 1 : -1));
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', toets);
     el.appendChild(vlak); el.appendChild(menuEl);
     var kiezer = function (open) {
       menuEl.hidden = !open; vlak.disabled = open; el.classList.toggle('kiest', open);
@@ -613,11 +653,11 @@
     }
     function zet(j, kies) {
       nu = (j + alle.length) % alle.length; var k = alle[nu], eigen = doos.eigen[k[1]];
-      kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); melding('Even laden');
+      kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding('Even laden');
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
       stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
       kiezer(false);
-      if (!K.kept('clips-uitleg', 365 * 864e5)) { K.keep('clips-uitleg', 1); toast('Links en rechts: andere clip. Omhoog en omlaag: ander kanaal. OK: pauze. Terug: alle kanalen.', 9000); }
+      if (!K.kept('clips-uitleg2', 365 * 864e5)) { K.keep('clips-uitleg2', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: alle kanalen.', 12000); }
     }
     function bericht(e) {
       if (!el.isConnected) { opruimen(); return; }
@@ -625,19 +665,20 @@
       var o = e.data;
       if (o.clips === 'klaar') { klaar = true; if (straks) { stuur(straks); straks = null; } }
       else if (o.clips === 'clip') {
-        if (!o.titel) { clip = null; tit.classList.remove('aan'); return; }
+        if (!o.titel) { clip = null; tit.classList.remove('aan'); spoelWeg(); return; }
         var ei = (doos.eigen[alle[nu][1]] || []).filter(function (x) { return x[0] === o.id; })[0];
         clip = ei ? { w: ei[1], t: ei[3] || alle[nu][0], j: ei[2] } : clipNaam(o.titel, o.kanaal || '');
         toon(12000);
       }
-      else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; melding(speelt ? '' : 'Pauze'); toon(speelt ? 5000 : 0); }
+      else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; if (!sp) { melding(speelt ? '' : 'Pauze'); toon(speelt ? 5000 : 0); } }
+      else if (o.clips === 'tijd') { if (sp || Date.now() < stil) return; tijd = { id: o.id, t: o.t, d: o.d }; tekenBalk(); }
       else if (o.clips === 'bijna') toon(10000);
       else if (o.clips === 'fout') { speelt = false; kapot = o; melding(o.tekst + (o.code ? ' (' + o.code + ')' : '') + (o.id ? ' OK opent de clip in YouTube.' : ' Kies een ander kanaal.')); }
     }
     // App naar de achtergrond: clip op pauze. Klikt YouTube zich naar voren, dan krijgt de afstandsbediening de knoppen terug.
     function weg() { if (document.hidden) { if (el.isConnected) stuur({ doe: 'stop' }); else opruimen(); } }
     var wacht = setInterval(function () { if (!el.isConnected) return opruimen(); if (document.activeElement === fr) { fr.blur(); window.focus(); } }, 700);
-    function opruimen() { clearInterval(wacht); clearTimeout(titT); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
+    function opruimen() { clearInterval(wacht); clearTimeout(titT); clearTimeout(spoelT); document.removeEventListener('keydown', toets); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
     window.addEventListener('message', bericht); document.addEventListener('visibilitychange', weg);
     S.clips = { el: el, speelt: function () { return el.isConnected && speelt; } };
     a._onback = function () {
