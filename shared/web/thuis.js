@@ -535,14 +535,15 @@
   function openService(x) { if (x.app.scherm) return go(x.app.scherm); if (!N) return; if (x.app.input) N.openInput(x.app.input); else N.launch(x.app.pkg); }
   // In- of uitgeplugd: het beginscherm opnieuw opbouwen (alleen als je daar bent en niets open hebt).
   window.__inputs = function () { if (current && current.name === 'home' && !overlay) go('home', current.args, true); };
-  // Vaste volgorde: eerst HDMI, dan tv kijken (Ziggo, Odido), dan WithLove, dan de rest zoals in services.json.
-  var FIRST = ['ziggo', 'odido', 'withlove'];
+  // Odido staat altijd vooraan, voor elk profiel, ook als dat een eigen volgorde heeft (wens van Gerry).
+  // Daarna de vaste volgorde: HDMI, Ziggo, WithLove, en de rest zoals in services.json.
+  var VOORAAN = 'odido', FIRST = ['ziggo', 'withlove'];
   // Per profiel: eigen volgorde (appOrder) en verborgen apps (appHide), ingesteld in Mijn profiel › Apps op Thuis.
   // HDMI hoort bij de tv, niet bij het profiel: appHide doet daar niets (HDMI 3 op de ene tv is iets anders dan op de andere).
   function sortServices(l, all) {
     var pr = me().prefs || {}, order = pr.appOrder || [], hide = pr.appHide || [];
     // HDMI-apparaten vooraan (als je iets aansluit wil je daar meestal heen), dan de vaste volgorde.
-    var rank = function (k) { var i = order.indexOf(k); if (i >= 0) return i; if (/^hdmi:/.test(k)) return -1; var j = FIRST.indexOf(k); return 100 + (j < 0 ? 50 : j); };
+    var rank = function (k) { if (k === VOORAAN) return -2; var i = order.indexOf(k); if (i >= 0) return i; if (/^hdmi:/.test(k)) return -1; var j = FIRST.indexOf(k); return 100 + (j < 0 ? 50 : j); };
     return l.filter(function (x) { return all || /^hdmi:/.test(x.svc.key) || hide.indexOf(x.svc.key) < 0; }).slice().sort(function (a, b) { return rank(a.svc.key) - rank(b.svc.key); });
   }
 
@@ -1638,7 +1639,7 @@
           else row.appendChild(F(h('button', { class: 'listrow', id: 'app-' + sid, style: 'flex:1' }, '<b>' + esc(x.svc.name) + '</b><span class="dim">' + (off ? 'Verborgen' : 'Op Home') + '</span>'), function () {
             if (off) hide.splice(hide.indexOf(k), 1); else hide.push(k); save('#app-' + sid);
           }));
-          if (i > 0) row.appendChild(F(h('button', { class: 'listrow', id: 'up-' + sid, style: 'width:150px;justify-content:center' }, 'Hoger'), function () {
+          if (i > 0 && l[i - 1].svc.key !== VOORAAN) row.appendChild(F(h('button', { class: 'listrow', id: 'up-' + sid, style: 'width:150px;justify-content:center' }, 'Hoger'), function () {
             order.splice(i, 1); order.splice(i - 1, 0, k); save('#up-' + sid);
           }));
           box2.appendChild(row);
