@@ -382,8 +382,10 @@
       t.classList.toggle('icon', !!src || !m); t.classList.toggle('merk', !src && !!m);
       th.style.background = src ? '' : m ? m.c : '';
       if (src) {
-        th.innerHTML = '<img class="ai" alt="" src="' + esc(src) + '">';
-        th.firstChild.onerror = volgende;
+        // Het icoon is vierkant, de tegel breed: de kleur van de linker- en rechterrand van het icoon loopt door tot de rand van de tegel.
+        var u = "background-image:url('" + esc(src).replace(/'/g, '%27') + "'),url('" + esc(src).replace(/'/g, '%27') + "')";
+        th.innerHTML = '<i class="az l" style="' + u + '"></i><i class="az r" style="' + u + '"></i><img class="ai" alt="" src="' + esc(src) + '">';
+        th.lastChild.onerror = volgende;
       } else th.innerHTML = m && m.p ? '<svg class="ml" viewBox="0 0 24 24" fill="#fff"><path d="' + m.p + '"/></svg>' : '<b class="' + (m ? 'mt' : 'an') + '">' + esc(x.svc.name) + '</b>';
     })();
     return t;
@@ -545,12 +547,24 @@
   }
 
   // ---------- MTV: clips van YouTube, per kanaal ----------
+  // Staat TizenTube op de tv (Samsung), dan speelt die het kanaal: tv-serverr maakt er een YouTube-lijst van (/api/clips/start).
+  // Daar regel je spoelen en volgende clip zoals altijd in YouTube. Hieronder gaat over tv's zonder TizenTube.
   // Kanalen staan in clips.json, de speler is clips.html (in een venster, zie daar waarom). Bediening: links/rechts vorige en
   // volgende clip, omhoog/omlaag ander kanaal, OK pauze, OK vasthouden volgende clip, Terug de kanalen en nog eens Terug weg.
   // Bij een lange clip (vanaf 10 minuten, zoals een concert) en op pauze is links/rechts spoelen. De spoelknoppen doen dat altijd.
   function clipsAdres() {
     var u = new URL('clips.html', document.baseURI);
     return /^https?:$/.test(u.protocol) ? u.href : (N ? N.base() : '') + '/app/clips.html';   // schermen uit het pakket van de Samsung: geen webadres
+  }
+  // TizenTube leest 'args' uit de meegegeven gegevens en plakt die achter het adres van YouTube. Rechtstreeks via tizen en niet via
+  // N.openUrl, want dat geeft alleen de video door en niet de lijst.
+  var TIZENTUBE = 'xvvl3S1TT1.TizenTubeStandalone';
+  function heeftTizenTube() { try { window.tizen.application.getAppInfo(TIZENTUBE); return true; } catch (e) { return false; } }
+  function openTizenTube(args, mis) {
+    try {
+      var t = window.tizen;
+      t.application.launchAppControl(new t.ApplicationControl('http://tizen.org/appcontrol/operation/view', null, null, null, [new t.ApplicationControlData('PAYLOAD', [JSON.stringify({ args: args })])]), TIZENTUBE, null, mis);
+    } catch (e) { mis(e); }
   }
   // "Artiest - Nummer (Official Video)" wordt { w: artiest, t: nummer }.
   function clipNaam(titel, kanaal) {
@@ -565,9 +579,10 @@
   screens.clips = function (a) {
     var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-balk"><span></span><div class="c-lijn"><i></i></div><span></span></div><div class="c-mid" hidden></div>');
     var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid'), balk = el.querySelector('.c-balk');
-    var fr = h('iframe', { src: clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
-    el.insertBefore(fr, el.firstChild);
-    var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0, tijd = { id: '', t: 0, d: 0 }, sp = null, spoelT = 0, stil = 0;
+    var tube = heeftTizenTube();
+    var fr = h('iframe', { src: tube ? 'about:blank' : clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
+    if (!tube) el.insertBefore(fr, el.firstChild);
+    var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0, tijd = { id: '', t: 0, d: 0 }, sp = null, spoelT = 0, stil = 0, startT = 0;
     var stuur = function (o) { if (klaar) fr.contentWindow.postMessage(o, '*'); else straks = o; };
     var melding = function (t) { mid.textContent = t || ''; mid.hidden = !t; };
     var lang = function () { return tijd.d >= 600; };
@@ -655,9 +670,22 @@
       });
       menuEl.appendChild(box); menuEl._terug = function () { kanalen(j); }; focus(box.firstChild);
     }
+    // In TizenTube: de kiezer blijft staan, dus Terug uit TizenTube brengt je hier of op Home.
+    var bezig = false;
+    function naarTube(j, kies) {
+      if (bezig) return;
+      var k = alle[j], eigen = doos.eigen[k[1]];
+      bezig = true; nu = j; K.keep('clips-kanaal', k[1]); toast(k[0] + ' openen in TizenTube…', 6000);
+      api('POST', '/api/clips/start', { slug: k[1], ids: eigen ? eigen.map(function (x) { return x[0]; }) : undefined, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' }).then(function (r) {
+        bezig = false; if (!el.isConnected) return;
+        openTizenTube('v=' + r.v + (r.list ? '&list=' + r.list : ''), function (e) { toast('TizenTube openen lukt niet' + (e && e.message ? ': ' + e.message : ''), 8000); });
+      }).catch(function (e) { bezig = false; toast('MTV lukt nu niet: ' + e.message, 8000); });
+    }
     function zet(j, kies) {
+      if (tube) return naarTube(j, kies);
       nu = (j + alle.length) % alle.length; var k = alle[nu], eigen = doos.eigen[k[1]];
-      kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding('Even laden');
+      kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding(klaar ? 'Even laden' : 'Speler laden');
+      clearTimeout(startT); if (!klaar) startT = setTimeout(function () { if (!klaar && el.isConnected) { kapot = {}; melding('De speler van MTV komt niet van tv-serverr. Kies Instellingen, Over Sjuul TV, Schermen bijwerken.'); } }, 12000);
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
       stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
       kiezer(false);
@@ -682,7 +710,7 @@
     // App naar de achtergrond: clip op pauze. Klikt YouTube zich naar voren, dan krijgt de afstandsbediening de knoppen terug.
     function weg() { if (document.hidden) { if (el.isConnected) stuur({ doe: 'stop' }); else opruimen(); } }
     var wacht = setInterval(function () { if (!el.isConnected) return opruimen(); if (document.activeElement === fr) { fr.blur(); window.focus(); } }, 700);
-    function opruimen() { clearInterval(wacht); clearTimeout(titT); clearTimeout(spoelT); document.removeEventListener('keydown', toets); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
+    function opruimen() { clearInterval(wacht); clearTimeout(titT); clearTimeout(spoelT); clearTimeout(startT); document.removeEventListener('keydown', toets); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
     window.addEventListener('message', bericht); document.addEventListener('visibilitychange', weg);
     S.clips = { el: el, speelt: function () { return el.isConnected && speelt; } };
     a._onback = function () {

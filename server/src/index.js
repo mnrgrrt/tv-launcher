@@ -25,6 +25,7 @@ import { status } from './status.js';
 import * as vpn from './vpn.js';
 import * as screens from './screens.js';
 import * as cast from './cast.js';
+import * as clips from './clips.js';
 
 const PORT = +process.env.PORT || 8484;
 const WEB = screens.WEB;
@@ -229,6 +230,7 @@ on('GET', '/api/foryou', 'device', async ({ q }) => {
   const l = await catalog.forYou(catalog.prefsOf(profileOf(prof)), taste.forProfile(prof, taste.lookup));
   return { now: l.now.map(o => withSources(o.kind)(o)), later: l.later };
 });
+on('POST', '/api/clips/start', 'device', ({ b }) => clips.start(b || {}));
 on('GET', '/api/services/logos', 'device', () => tmdb.logos().catch(() => ({})));
 on('GET', '/api/art/:type/:id', 'device', ({ p }) => tmdb.art(p.type === 'tv' ? 'tv' : 'movie', +p.id).catch(() => ({})));
 // Info van een titel. Bij Gerelateerd zetten we erbij of we het zelf hebben (Plex of IPTV), zodat de tegel dat laat zien.

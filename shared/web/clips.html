@@ -16,7 +16,7 @@
 // Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
 (function () {
   'use strict';
-  var ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
+  var ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
   if (ouder === window) return;   // los geopend: niets te doen
   function meld(o) { ouder.postMessage(o, '*'); }
   function lees(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
@@ -87,11 +87,12 @@
         events: { onReady: function () { klaar = true; if (nu !== id) yt.loadVideoById({ videoId: nu, startSeconds: plek(nu) }); else yt.playVideo(); },
           onStateChange: function (e) { staat(e.data); }, onError: function (e) { fout(e.data); }, onApiChange: geenTekst } });
     }
-    clearTimeout(wacht); wacht = setTimeout(function () { if (!draait) fout('start niet'); }, 45000);
+    clearTimeout(wacht); wacht = setTimeout(function () { if (!draait) fout('start niet'); }, 30000);
   }
   // Clip weg of niet toegestaan buiten YouTube: door naar de volgende. Acht op rij, of 153 (YouTube weigert ons): stoppen en melden.
+  // Ook meteen stoppen als er nog nooit iets gespeeld heeft en de eerste clip niet op gang komt: dan ligt het aan deze browser.
   function fout(code) {
-    if (code === 153 || ++mis >= 8) { beurt++; clearTimeout(wacht); meld({ clips: 'fout', tekst: 'YouTube speelt hier nu niets af.', code: String(code), id: nu }); return; }
+    if (code === 153 || (code === 'start niet' && !ooit) || ++mis >= 8) { beurt++; clearTimeout(wacht); meld({ clips: 'fout', tekst: 'YouTube speelt hier nu niets af.', code: String(code), id: nu }); return; }
     stap(1);
   }
   // Ondertiteling uit: YouTube zet die soms zelf aan.
@@ -99,7 +100,7 @@
   function staat(n) {
     if (n === 0) { if (draait) { var o = lees('clips-verder'); if (o[nu]) { delete o[nu]; schrijf('clips-verder', o); } stap(1); } return; }
     if (n === 1) {
-      draait = true; mis = 0; geenTekst();
+      draait = ooit = true; mis = 0; geenTekst();
       var v = yt.getVideoData ? yt.getVideoData() : null;
       if (v && v.title && v.video_id === nu && gemeld !== nu) { gemeld = nu; meld({ clips: 'clip', id: nu, titel: v.title, kanaal: v.author || '' }); }
     }
