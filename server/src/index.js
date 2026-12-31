@@ -231,6 +231,7 @@ on('GET', '/api/foryou', 'device', async ({ q }) => {
   return { now: l.now.map(o => withSources(o.kind)(o)), later: l.later };
 });
 on('POST', '/api/clips/start', 'device', ({ b }) => clips.start(b || {}));
+on('GET', '/api/clips/names', 'device', ({ q }) => clips.namen({ slug: q.get('slug') }));
 on('GET', '/api/services/logos', 'device', () => tmdb.logos().catch(() => ({})));
 on('GET', '/api/art/:type/:id', 'device', ({ p }) => tmdb.art(p.type === 'tv' ? 'tv' : 'movie', +p.id).catch(() => ({})));
 // Info van een titel. Bij Gerelateerd zetten we erbij of we het zelf hebben (Plex of IPTV), zodat de tegel dat laat zien.
