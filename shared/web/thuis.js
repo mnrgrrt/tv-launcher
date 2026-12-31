@@ -590,7 +590,7 @@
   screens.clips = function (a) {
     var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-balk"><span></span><div class="c-lijn"><i></i></div><span></span></div><div class="c-mid" hidden></div>');
     var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid'), balk = el.querySelector('.c-balk');
-    var tube = heeftTizenTube();
+    var kanTube = heeftTizenTube(), tube = kanTube && !K.kept('clips-hier', 365 * 864e5), vers = false, info = '';   // clips-hier: laatst gekozen om in Sjuul TV te kijken
     var fr = h('iframe', { src: tube ? 'about:blank' : clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
     if (!tube) el.insertBefore(fr, el.firstChild);
     var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0, tijd = { id: '', t: 0, d: 0 }, sp = null, spoelT = 0, stil = 0, startT = 0;
@@ -700,9 +700,12 @@
         li.appendChild(b); return b;
       };
       var vast = doos.opVolgorde.indexOf(k[1]) >= 0, eerst = links(vast ? 'Op volgorde afspelen' : 'Door elkaar afspelen', '', function () { zet(j); });
-      // Proef (31 dec): de eigen speler op de Samsung, met titels in beeld en pijltjes voor ander kanaal. Werkt het, dan wordt het een
-      // gewone keuze; werkt het niet, dan gaat dit eruit.
-      if (tube) links('Speel in Sjuul TV (proef)', '', function () { eigenSpeler(); zet(j); });
+      // Proef (31 dec): de eigen speler op de Samsung, met titels in beeld en pijltjes voor ander kanaal. De keuze blijft staan, ook na
+      // opnieuw starten, en geldt dan voor elke clip. Gerry kiest welke van de twee blijft; de andere gaat er dan uit.
+      if (kanTube) links('Kijken in: ' + (tube ? 'TizenTube' : 'Sjuul TV (proef)'), '', function () {
+        if (tube) eigenSpeler(); else naarTizenTube();
+        clipsVan(j); toast(tube ? 'Clips openen nu in TizenTube.' : 'Clips spelen nu in Sjuul TV zelf, met titels in beeld.', 5000);
+      });
       re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px">Clips ophalen\u2026</div>'; focus(eerst);
       haalClips(k).then(function (l) {
         if (!li.isConnected) return;
@@ -728,7 +731,15 @@
         toonLijst(per[Object.keys(per).sort()[0]]);
       }).catch(function (e) { if (li.isConnected) re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px;white-space:normal">' + esc('De namen zijn er nu niet: ' + e.message + '. Door elkaar afspelen kan wel.') + '</div>'; });
     }
-    function eigenSpeler() { if (!tube) return; tube = false; fr.src = clipsAdres(); el.insertBefore(fr, el.firstChild); }
+    function eigenSpeler() { tube = false; K.keep('clips-hier', 1); fr.src = clipsAdres(); el.insertBefore(fr, el.firstChild); }
+    function naarTizenTube() { tube = true; K.keep('clips-hier', 0); klaar = false; straks = null; speelt = false; clip = null; spoelWeg(); if (fr.parentNode) fr.parentNode.removeChild(fr); }
+    // Naam van een clip uit onze eigen lijst. YouTube geeft de titel niet altijd.
+    function bekend(id) {
+      var k = alle[nu], e = (doos.eigen[k[1]] || []).filter(function (x) { return x[0] === id; })[0];
+      if (e) return { w: e[1], t: e[3] || k[0], j: e[2] };
+      var n = (namen[k[1]] || []).filter(function (x) { return x.id === id; })[0];
+      return n ? { w: n.w, t: n.t } : null;
+    }
     // In TizenTube: de kiezer blijft staan, dus Terug uit TizenTube brengt je hier of op Home.
     var bezig = false;
     function naarTube(j, kies) {
@@ -746,9 +757,10 @@
       kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding(klaar ? 'Even laden' : 'Speler laden');
       clearTimeout(startT); if (!klaar) startT = setTimeout(function () { if (!klaar && el.isConnected) { kapot = {}; melding('De speler van MTV komt niet van tv-serverr. Kies Instellingen, Over Sjuul TV, Schermen bijwerken.'); } }, 12000);
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
+      haalClips(k).catch(function () {});   // voor de namen in beeld
       stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
       kiezer(false);
-      if (!K.kept('clips-uitleg2', 365 * 864e5)) { K.keep('clips-uitleg2', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: clip of kanaal kiezen.', 12000); }
+      if (!K.kept('clips-uitleg3', 365 * 864e5)) { K.keep('clips-uitleg3', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: clip of kanaal kiezen.', 12000); }
     }
     function bericht(e) {
       if (!el.isConnected) { opruimen(); return; }
@@ -756,13 +768,12 @@
       var o = e.data;
       if (o.clips === 'klaar') { klaar = true; if (straks) { stuur(straks); straks = null; } }
       else if (o.clips === 'clip') {
-        if (!o.titel) { clip = null; tit.classList.remove('aan'); spoelWeg(); return; }
-        var ei = (doos.eigen[alle[nu][1]] || []).filter(function (x) { return x[0] === o.id; })[0];
-        clip = ei ? { w: ei[1], t: ei[3] || alle[nu][0], j: ei[2] } : clipNaam(o.titel, o.kanaal || '');
+        if (!o.titel) { clip = null; vers = true; tit.classList.remove('aan'); spoelWeg(); clip = bekend(o.id); toon(0); return; }
+        clip = bekend(o.id) || clipNaam(o.titel, o.kanaal || '');
         toon(12000);
       }
-      else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; if (!sp) { melding(speelt ? '' : 'Pauze'); toon(speelt ? 5000 : 0); } }
-      else if (o.clips === 'tijd') { if (sp || Date.now() < stil) return; tijd = { id: o.id, t: o.t, d: o.d }; tekenBalk(); }
+      else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; if (!sp) { melding(speelt ? '' : 'Pauze' + (info ? ' (' + info + ')' : '')); toon(speelt ? (vers ? 12000 : 5000) : 0); if (speelt) vers = false; } }
+      else if (o.clips === 'tijd') { if (kanTube) info = o.info || ''; if (sp || Date.now() < stil) return; tijd = { id: o.id, t: o.t, d: o.d }; tekenBalk(); }
       else if (o.clips === 'bijna') toon(10000);
       else if (o.clips === 'fout') { speelt = false; kapot = o; melding(o.tekst + (o.code ? ' (' + o.code + ')' : '') + (o.id ? ' OK opent de clip in YouTube.' : ' Kies een ander kanaal.')); }
     }

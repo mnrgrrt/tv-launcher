@@ -16,7 +16,7 @@
 // Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
 (function () {
   'use strict';
-  var ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
+  var tekstUit = '', ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
   if (ouder === window) return;   // los geopend: niets te doen
   function meld(o) { ouder.postMessage(o, '*'); }
   function lees(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
@@ -95,8 +95,8 @@
     if (code === 153 || (code === 'start niet' && !ooit) || ++mis >= 8) { beurt++; clearTimeout(wacht); meld({ clips: 'fout', tekst: 'YouTube speelt hier nu niets af.', code: String(code), id: nu }); return; }
     stap(1);
   }
-  // Ondertiteling uit: YouTube zet die soms zelf aan.
-  function geenTekst() { try { yt.setOption('captions', 'track', {}); yt.unloadModule('captions'); } catch (e) {} }
+  // Ondertiteling uit: YouTube zet die soms zelf aan. Eén keer per clip, want uitzetten geeft zelf ook weer een seintje.
+  function geenTekst() { if (tekstUit === nu) return; tekstUit = nu; try { yt.setOption('captions', 'track', {}); yt.unloadModule('captions'); } catch (e) {} }
   function staat(n) {
     if (n === 0) { if (draait) { var o = lees('clips-verder'); if (o[nu]) { delete o[nu]; schrijf('clips-verder', o); } stap(1); } return; }
     if (n === 1) {
@@ -113,7 +113,17 @@
     if (d > 60 && d - t < 14 && bijna !== nu) { bijna = nu; meld({ clips: 'bijna', id: nu }); }
   }, 5000);
 
-  setInterval(function () { if (klaar && draait) meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0 }); }, 1000);
+  // Geluid hoort altijd vol aan te staan (de tv regelt het volume). Staat de speler toch op stil of zachter, dan zetten we het terug
+  // en tellen we dat, zodat op pauze te zien is of het geluid hier wegviel of in de tv zelf.
+  var hersteld = 0;
+  function geluid() {
+    try {
+      var stil = yt.isMuted(), v = yt.getVolume();
+      if (stil || v < 100) { hersteld++; yt.unMute(); yt.setVolume(100); }
+      return 'geluid ' + (stil ? 'uit' : 'aan') + ' ' + v + ', hersteld ' + hersteld + ', beeld ' + (yt.getPlaybackQuality() || '?');
+    } catch (e) { return ''; }
+  }
+  setInterval(function () { if (klaar && draait) meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0, info: geluid() }); }, 1000);
 
   window.addEventListener('message', function (e) {
     if (e.source !== ouder || !e.data) return;
