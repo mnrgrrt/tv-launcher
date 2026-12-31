@@ -16,7 +16,7 @@
 // Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
 (function () {
   'use strict';
-  var tekstUit = '', ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
+  var gekozen = '', tekstUit = '', ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
   if (ouder === window) return;   // los geopend: niets te doen
   function meld(o) { ouder.postMessage(o, '*'); }
   function lees(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
@@ -65,7 +65,7 @@
       ids = r[0].filter(function (x) { return /^[\w-]{11}$/.test(x); });
       if (!ids.length) throw new Error('Dit kanaal heeft nu geen clips.');
       schud = !o.vast; rij = schud ? husselen(ids) : ids.slice(); i = -1;
-      if (o.kies && ids.indexOf(o.kies) >= 0) { rij = rij.filter(function (x) { return x !== o.kies; }); rij.unshift(o.kies); }
+      if (o.kies && ids.indexOf(o.kies) >= 0) { rij = rij.filter(function (x) { return x !== o.kies; }); rij.unshift(o.kies); gekozen = o.kies; } else gekozen = '';
       stap(1);
     }).catch(function (e) { if (mijn === beurt) meld({ clips: 'fout', tekst: e.message }); });
   }
@@ -92,6 +92,8 @@
   // Clip weg of niet toegestaan buiten YouTube: door naar de volgende. Acht op rij, of 153 (YouTube weigert ons): stoppen en melden.
   // Ook meteen stoppen als er nog nooit iets gespeeld heeft en de eerste clip niet op gang komt: dan ligt het aan deze browser.
   function fout(code) {
+    // Zelf gekozen en YouTube wil hem alleen op YouTube zelf laten zien: dat zeggen, niet stiekem iets anders spelen.
+    if (nu === gekozen && (code === 101 || code === 150)) { gekozen = ''; clearTimeout(wacht); draait = false; meld({ clips: 'fout', tekst: 'Deze clip mag van de maker alleen in YouTube zelf.', code: String(code), id: nu, verder: true }); return; }
     if (code === 153 || (code === 'start niet' && !ooit) || ++mis >= 8) { beurt++; clearTimeout(wacht); meld({ clips: 'fout', tekst: 'YouTube speelt hier nu niets af.', code: String(code), id: nu }); return; }
     stap(1);
   }

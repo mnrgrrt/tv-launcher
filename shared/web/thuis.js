@@ -553,8 +553,10 @@
   // Kanalen staan in clips.json, de speler is clips.html (in een venster, zie daar waarom). Bediening: links/rechts vorige en
   // volgende clip, omhoog/omlaag ander kanaal, OK pauze, OK vasthouden volgende clip, Terug de clips van dit kanaal, dan de kanalen, dan weg.
   // Bij een lange clip (vanaf 10 minuten, zoals een concert) en op pauze is links/rechts spoelen. De spoelknoppen doen dat altijd.
-  function clipsAdres() {
+  // web = het webadres met een naam (van tv-serverr). Op een kaal IP-adres weigert YouTube veel clips (fout 150).
+  function clipsAdres(web) {
     var u = new URL('clips.html', document.baseURI);
+    if (web) return web + (/^https?:$/.test(u.protocol) ? u.pathname : '/app/clips.html');
     return /^https?:$/.test(u.protocol) ? u.href : (N ? N.base() : '') + '/app/clips.html';   // schermen uit het pakket van de Samsung: geen webadres
   }
   // TizenTube openen met een video of lijst. Nieuwe versies draaien op de YouTube-speler van Samsung zelf (Cobalt): die leest
@@ -591,8 +593,16 @@
     var el = h('div', { class: 'screen clips' }, '<div class="c-lab"></div><div class="c-tit"></div><div class="c-balk"><span></span><div class="c-lijn"><i></i></div><span></span></div><div class="c-mid" hidden></div>');
     var lab = el.querySelector('.c-lab'), tit = el.querySelector('.c-tit'), mid = el.querySelector('.c-mid'), balk = el.querySelector('.c-balk');
     var kanTube = heeftTizenTube(), tube = kanTube && !K.kept('clips-hier', 365 * 864e5), vers = false, info = '';   // clips-hier: laatst gekozen om in Sjuul TV te kijken
-    var fr = h('iframe', { src: tube ? 'about:blank' : clipsAdres(), allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
-    if (!tube) el.insertBefore(fr, el.firstChild);
+    var fr = h('iframe', { src: 'about:blank', allow: 'autoplay; encrypted-media', tabindex: '-1' }), menuEl = h('div', { class: 'c-kies' });
+    // Speler laden via het webadres. Komt hij daar niet vandaan (naam of certificaat), dan alsnog via het adres van de server zelf.
+    var laadT = 0, laadSpeler = function () {
+      el.insertBefore(fr, el.firstChild);
+      get('/api/whoami').catch(function () { return {}; }).then(function (r) {
+        if (tube || !el.isConnected) return;
+        fr.src = clipsAdres(r.web); clearTimeout(laadT);
+        if (r.web) laadT = setTimeout(function () { if (!klaar && !tube && el.isConnected) fr.src = clipsAdres(); }, 8000);
+      });
+    };
     var doos = null, alle = [], nu = -1, klaar = false, straks = null, speelt = false, kapot = null, clip = null, titT = 0, tijd = { id: '', t: 0, d: 0 }, sp = null, spoelT = 0, stil = 0, startT = 0;
     var stuur = function (o) { if (klaar) fr.contentWindow.postMessage(o, '*'); else straks = o; };
     var melding = function (t) { mid.textContent = t || ''; mid.hidden = !t; };
@@ -632,9 +642,9 @@
       stuur({ doe: 'pauze' });
     }, { move: function (dir) {
       if (dir === 'up' || dir === 'down') zet(nu + (dir === 'up' ? 1 : -1));
-      else if (kapot) return true;
+      else if (kapot && !kapot.verder) return true;
       else if (tijd.d && (sp || lang() || !speelt)) spoel(dir === 'right' ? 1 : -1);
-      else stuur({ doe: dir === 'right' ? 'volgende' : 'vorige' });
+      else { kapot = null; melding('Even laden'); stuur({ doe: dir === 'right' ? 'volgende' : 'vorige' }); }
       return true;
     }, long: function () { if (!kapot) stuur({ doe: 'volgende' }); } });
     // Losse knoppen op de afstandsbediening: spoelen, afspelen en pauze, zender op en neer.
@@ -731,8 +741,8 @@
         toonLijst(per[Object.keys(per).sort()[0]]);
       }).catch(function (e) { if (li.isConnected) re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px;white-space:normal">' + esc('De namen zijn er nu niet: ' + e.message + '. Door elkaar afspelen kan wel.') + '</div>'; });
     }
-    function eigenSpeler() { tube = false; K.keep('clips-hier', 1); fr.src = clipsAdres(); el.insertBefore(fr, el.firstChild); }
-    function naarTizenTube() { tube = true; K.keep('clips-hier', 0); klaar = false; straks = null; speelt = false; clip = null; spoelWeg(); if (fr.parentNode) fr.parentNode.removeChild(fr); }
+    function eigenSpeler() { tube = false; K.keep('clips-hier', 1); laadSpeler(); }
+    function naarTizenTube() { tube = true; K.keep('clips-hier', 0); klaar = false; straks = null; speelt = false; clip = null; spoelWeg(); clearTimeout(laadT); if (fr.parentNode) fr.parentNode.removeChild(fr); fr.src = 'about:blank'; }
     // Naam van een clip uit onze eigen lijst. YouTube geeft de titel niet altijd.
     function bekend(id) {
       var k = alle[nu], e = (doos.eigen[k[1]] || []).filter(function (x) { return x[0] === id; })[0];
@@ -755,7 +765,7 @@
       if (tube) return naarTube(j, kies);
       nu = (j + alle.length) % alle.length; var k = alle[nu], eigen = doos.eigen[k[1]];
       kapot = null; speelt = false; clip = null; tit.classList.remove('aan'); spoelWeg(); melding(klaar ? 'Even laden' : 'Speler laden');
-      clearTimeout(startT); if (!klaar) startT = setTimeout(function () { if (!klaar && el.isConnected) { kapot = {}; melding('De speler van MTV komt niet van tv-serverr. Kies Instellingen, Over Sjuul TV, Schermen bijwerken.'); } }, 12000);
+      clearTimeout(startT); if (!klaar) startT = setTimeout(function () { if (!klaar && el.isConnected) { kapot = {}; melding('De speler van MTV komt niet van tv-serverr. Kies Instellingen, Over Sjuul TV, Schermen bijwerken.'); } }, 25000);
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
       haalClips(k).catch(function () {});   // voor de namen in beeld
       stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
@@ -775,12 +785,12 @@
       else if (o.clips === 'stand') { speelt = o.speelt; kapot = null; if (!sp) { melding(speelt ? '' : 'Pauze' + (info ? ' (' + info + ')' : '')); toon(speelt ? (vers ? 12000 : 5000) : 0); if (speelt) vers = false; } }
       else if (o.clips === 'tijd') { if (kanTube) info = o.info || ''; if (sp || Date.now() < stil) return; tijd = { id: o.id, t: o.t, d: o.d }; tekenBalk(); }
       else if (o.clips === 'bijna') toon(10000);
-      else if (o.clips === 'fout') { speelt = false; kapot = o; melding(o.tekst + (o.code ? ' (' + o.code + ')' : '') + (o.id ? ' OK opent de clip in YouTube.' : ' Kies een ander kanaal.')); }
+      else if (o.clips === 'fout') { speelt = false; kapot = o; melding(o.tekst + (o.code ? ' (' + o.code + ')' : '') + (o.id ? ' OK opent hem in ' + (kanTube ? 'TizenTube' : 'YouTube') + '.' + (o.verder ? ' Links of rechts is een andere clip.' : '') : ' Kies een ander kanaal.')); }
     }
     // App naar de achtergrond: clip op pauze. Klikt YouTube zich naar voren, dan krijgt de afstandsbediening de knoppen terug.
     function weg() { if (document.hidden) { if (el.isConnected) stuur({ doe: 'stop' }); else opruimen(); } }
     var wacht = setInterval(function () { if (!el.isConnected) return opruimen(); if (document.activeElement === fr) { fr.blur(); window.focus(); } }, 700);
-    function opruimen() { clearInterval(wacht); clearTimeout(titT); clearTimeout(spoelT); clearTimeout(startT); document.removeEventListener('keydown', toets); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
+    function opruimen() { clearInterval(wacht); clearTimeout(titT); clearTimeout(spoelT); clearTimeout(startT); clearTimeout(laadT); document.removeEventListener('keydown', toets); window.removeEventListener('message', bericht); document.removeEventListener('visibilitychange', weg); if (S.clips && S.clips.el === el) S.clips = null; }
     window.addEventListener('message', bericht); document.addEventListener('visibilitychange', weg);
     S.clips = { el: el, speelt: function () { return el.isConnected && speelt; } };
     a._onback = function () {
@@ -790,6 +800,8 @@
     };
     fetch('clips.json').then(function (r) { return r.json(); }).then(function (j) {
       if (!el.isConnected) return;
+      if (!tube) laadSpeler();
+      if (j.logo) { var im = h('img', { src: j.logo, alt: '' }); im.onerror = function () { im.remove(); }; im.onload = function () { lab.classList.add('metlogo'); }; el.insertBefore(im, lab.nextSibling); im.className = 'c-logo'; }
       doos = j; j.groepen.forEach(function (g) { alle = alle.concat(g.kanalen); });
       var laatst = K.kept('clips-kanaal', 365 * 864e5);
       alle.forEach(function (k, n) { if (k[1] === laatst) nu = n; });

@@ -1,6 +1,7 @@
 {
  "_uitleg": "Kanalen voor MTV in Sjuul TV (clips.js, clips.html). Overgenomen van de MTV-pagina op het Elo-paneel in Home Assistant. lijst: YouTube-nummers per kanaal. eigen: vaste lijsten [YouTube-nummer, artiest, jaar, plek]. opVolgorde: niet door elkaar.",
  "lijst": "https://wantmymtv.org/public/mtv-playlists.json",
+ "logo": "https://wantmymtv.org/public/images/rewindlogo.png",
  "opVolgorde": ["1stday", "liveaid", "bangladesh", "makingthevideo"],
  "groepen": [
   {
