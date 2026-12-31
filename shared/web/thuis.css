@@ -376,7 +376,12 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .clips .c-k.on { color: #ffc46b; }
 .clips .c-k.focus { background: #fff; color: #111; }
 .clips .c-kies.lijst { display: block; }
-.clips .c-ses { height: 880px; overflow: hidden; width: 1000px; }
+.clips .c-ltr, .clips .c-ses { height: 900px; overflow: hidden; float: left; scroll-behavior: auto; }
+.clips .c-ltr { width: 400px; margin-right: 40px; }
+.clips .c-ltr .c-k { height: 50px; }
+.clips .c-ses { width: 1240px; }
+.clips .c-ses .c-k b { font-weight: 600; }
 .view-groot .clips .c-kies { padding-top: 30px; }
 .view-groot .clips .c-k { height: 53px; font-size: 24px; padding: 0 10px; }
-.view-groot .clips .c-ses { height: 800px; }
+.view-groot .clips .c-ltr, .view-groot .clips .c-ses { height: 820px; }
+.view-groot .clips .c-ses { width: 1100px; }

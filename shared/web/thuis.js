@@ -663,7 +663,7 @@
       doos.groepen.forEach(function (g) {
         var kol = h('div', { class: 'c-kol' }, '<h3>' + esc(g.naam) + '</h3>');
         g.kanalen.forEach(function (k) {
-          var j = n++, b = knop(k[0], '', j === nu, function () { if (doos.eigen[k[1]]) sessies(j); else zet(j); });
+          var j = n++, b = knop(k[0], '', j === nu, function () { clipsVan(j); });
           if (j === (bij == null ? Math.max(0, nu) : bij)) doel = b;
           kol.appendChild(b);
         });
@@ -671,16 +671,56 @@
       });
       menuEl._terug = null; focus(doel);
     }
-    // Eigen kanalen (concerten, 2 Meter Sessies): eerst kiezen welke, of alles door elkaar.
-    function sessies(j) {
-      var k = alle[j], box = h('div', { class: 'vscroll c-ses' });
-      menuEl.innerHTML = '<h3>' + esc(k[0]) + '</h3>'; menuEl.className = 'c-kies lijst';
-      box.appendChild(knop('Alles door elkaar', '', false, function () { zet(j); }));
-      doos.eigen[k[1]].slice().sort(function (x, y) { return x[1].localeCompare(y[1]); }).forEach(function (x) {
-        box.appendChild(knop(x[1], [x[3], x[2]].filter(Boolean).join(', '), false, function () { zet(j, x[0]); }));
+    // Kanaal gekozen: links wat je kunt doen en de letters, rechts de clips op naam. De namen komen van tv-serverr (/api/clips/names),
+    // bij eigen lijsten (concerten, 2 Meter Sessies) staan ze in clips.json.
+    var namen = {};
+    function haalClips(k) {
+      if (doos.eigen[k[1]]) return Promise.resolve(doos.eigen[k[1]].map(function (x) { return { id: x[0], w: x[1], t: [x[3], x[2]].filter(Boolean).join(', '), s: 0 }; }));
+      if (namen[k[1]]) return Promise.resolve(namen[k[1]]);
+      return get('/api/clips/names?slug=' + encodeURIComponent(k[1])).then(function (r) {
+        return (namen[k[1]] = r.clips.map(function (x) { var n = clipNaam(x[1], x[2] || ''); return { id: x[0], w: n.w || n.t, t: n.w ? n.t : '', s: x[3] }; }));
       });
-      menuEl.appendChild(box); menuEl._terug = function () { kanalen(j); }; focus(box.firstChild);
     }
+    function clipsVan(j) {
+      var k = alle[j], li = h('div', { class: 'vscroll c-ltr' }), re = h('div', { class: 'vscroll c-ses' }), actief = null;
+      menuEl.innerHTML = '<h3>' + esc(k[0]) + '</h3>'; menuEl.className = 'c-kies lijst';
+      menuEl.appendChild(li); menuEl.appendChild(re); menuEl._terug = function () { kanalen(j); };
+      var links = function (naam, sub, ok, extra) {
+        var b = knop(naam, sub, false, ok), kies = b._onfocus;
+        b._move = function (dir) { if (dir === 'right') { focus(re.querySelector('.c-k')); return true; } if (dir === 'left') return true; };
+        if (extra) b._onfocus = function () { if (kies) kies(); if (actief) actief.classList.remove('on'); actief = b; b.classList.add('on'); extra(); };
+        li.appendChild(b); return b;
+      };
+      var vast = doos.opVolgorde.indexOf(k[1]) >= 0, eerst = links(vast ? 'Op volgorde afspelen' : 'Door elkaar afspelen', '', function () { zet(j); });
+      // Proef (31 dec): de eigen speler op de Samsung, met titels in beeld en pijltjes voor ander kanaal. Werkt het, dan wordt het een
+      // gewone keuze; werkt het niet, dan gaat dit eruit.
+      if (tube) links('Speel in Sjuul TV (proef)', '', function () { eigenSpeler(); zet(j); });
+      re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px">Clips ophalen\u2026</div>'; focus(eerst);
+      haalClips(k).then(function (l) {
+        if (!li.isConnected) return;
+        var kaal = function (x) { return x.w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^(the|de|het) /, '').replace(/^[^a-z0-9]+/, ''); };
+        l = l.map(function (x) { return { x: x, k: kaal(x) }; }).sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.x.t < b.x.t ? -1 : 1; });
+        // Lange lijst: steeds een stuk tekenen, en meer zodra je bij het einde komt.
+        var toonLijst = function (d) {
+          re.innerHTML = ''; re.scrollTop = 0; var n = 0;
+          var meer = function () {
+            d.slice(n, n + 60).forEach(function (o, i) {
+              var b = knop(o.x.w, [o.x.t, o.x.s >= 600 ? uur(o.x.s) : ''].filter(Boolean).join('  \u00b7  '), false, function () { zet(j, o.x.id); }), nr = n + i;
+              b._onfocus = function () { if (nr >= n - 15 && n < d.length) meer(); };
+              b._move = function (dir) { if (dir === 'left') { focus(actief || eerst); return true; } if (dir === 'right') return true; };
+              re.appendChild(b);
+            });
+            n = Math.min(d.length, n + 60);
+          };
+          meer();
+        };
+        if (l.length <= 60) { toonLijst(l); return; }
+        var per = {}; l.forEach(function (o) { var c = /^[a-z]/.test(o.k) ? o.k[0].toUpperCase() : '#'; (per[c] = per[c] || []).push(o); });
+        Object.keys(per).sort().forEach(function (c) { links(c, String(per[c].length), function () { focus(re.querySelector('.c-k')); }, function () { toonLijst(per[c]); }); });
+        toonLijst(per[Object.keys(per).sort()[0]]);
+      }).catch(function (e) { if (li.isConnected) re.innerHTML = '<div class="dim" style="font-size:24px;padding:14px;white-space:normal">' + esc('De namen zijn er nu niet: ' + e.message + '. Door elkaar afspelen kan wel.') + '</div>'; });
+    }
+    function eigenSpeler() { if (!tube) return; tube = false; fr.src = clipsAdres(); el.insertBefore(fr, el.firstChild); }
     // In TizenTube: de kiezer blijft staan, dus Terug uit TizenTube brengt je hier of op Home.
     var bezig = false;
     function naarTube(j, kies) {
