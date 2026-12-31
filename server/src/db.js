@@ -50,7 +50,7 @@ const ENV = {
   osKey: 'THUIS_OPENSUBTITLES_KEY', osUser: 'THUIS_OPENSUBTITLES_USER', osPass: 'THUIS_OPENSUBTITLES_PASS',
   radarrUrl: 'THUIS_RADARR_URL', radarrKey: 'THUIS_RADARR_KEY', sonarrUrl: 'THUIS_SONARR_URL', sonarrKey: 'THUIS_SONARR_KEY',
   categories: 'THUIS_CATEGORIES', haWebhook: 'THUIS_HA_WEBHOOK', omdbKey: 'THUIS_OMDB_KEY', youtubeKey: 'THUIS_YOUTUBE_KEY', weatherPlace: 'THUIS_WEATHER_PLACE', fanartKey: 'THUIS_FANART_KEY', fanartClient: 'THUIS_FANART_CLIENT',
-  opnUrl: 'THUIS_OPNSENSE_URL', opnKey: 'THUIS_OPNSENSE_KEY', opnSecret: 'THUIS_OPNSENSE_SECRET', opnFinger: 'THUIS_OPNSENSE_FINGERPRINT', vpnLands: 'THUIS_VPN_LANDS'
+  opnUrl: 'THUIS_OPNSENSE_URL', opnKey: 'THUIS_OPNSENSE_KEY', opnSecret: 'THUIS_OPNSENSE_SECRET', opnFinger: 'THUIS_OPNSENSE_FINGERPRINT', vpnLands: 'THUIS_VPN_LANDS', webAdres: 'THUIS_WEB_ADDRESS'
 };
 export const SECRET = ['pass', 'tmdbToken', 'plexToken', 'osKey', 'osPass', 'radarrKey', 'sonarrKey', 'omdbKey', 'youtubeKey', 'fanartKey', 'fanartClient', 'opnKey', 'opnSecret'];
 export function S(k) {
