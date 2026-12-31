@@ -137,7 +137,7 @@ on('POST', '/api/admin/update', 'admin', ({ me }) => { fs.writeFileSync(FLAG, St
 on('GET', '/api/admin/status', 'admin', () => status(true));
 
 // Gekoppelde tv's
-on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', tiles: auth.tilesOf(dev) }));
+on('GET', '/api/whoami', 'device', ({ dev }) => ({ device: dev.name, version: VERSION, profile: dev.profile || 0, locked: !!dev.locked, view: dev.view || '', tiles: auth.tilesOf(dev), web: S('webAdres') || '' }));
 // Tegels van deze tv: namen en verborgen (mag ook als het apparaat vastgezet is: dat gaat over profielen), en welke tegels hij heeft.
 on('POST', '/api/device/tiles', 'device', ({ req, dev, b }) => auth.setTiles(dev.id, b, ipOf(req)));
 on('POST', '/api/device/tiles/seen', 'device', ({ dev, b }) => auth.setTilesSeen(dev.id, b.list));
@@ -349,6 +349,14 @@ const safeExt = e => (/^\w{2,5}$/.test(e || '') ? e : 'mp4');
 const withVod = (kind, i) => ({ ...i, url: kindOf(kind) === 'movie' ? auth.sign(`/stream/movie/${+i.id}.${safeExt(i.ext)}`) : '' });
 const withUrl = i => (i.kind === 'series' && i.id && !String(i.key).startsWith('plex:') ? { ...i, url: auth.sign(`/stream/series/${+i.id}.${safeExt(i.ext)}`) } : i);
 
+// Het webadres van tv-serverr (met een naam en https), onthouden zodra een gekoppeld apparaat of beheerder er langs komt.
+// De Samsung heeft het nodig voor MTV: YouTube weigert veel clips als de speler op een kaal IP-adres staat (fout 150).
+function onthoudAdres(req) {
+  const h = String(req.headers.host || '').toLowerCase();
+  if (req.headers['x-forwarded-proto'] !== 'https' || !/^(?=.{4,100}$)([a-z0-9-]+\.)+[a-z]{2,}$/.test(h)) return;
+  if (S('webAdres') !== 'https://' + h) setSettings({ webAdres: 'https://' + h });
+}
+
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), ip = ipOf(req);
@@ -375,6 +383,7 @@ const server = http.createServer(async (req, res) => {
         // Extra header: een andere website kan die niet meesturen zonder dat de browser eerst toestemming vraagt.
         if (req.method !== 'GET' && req.headers['x-thuis'] !== '1') return send(res, 403, { error: 'Geweigerd' });
       }
+      if (dev || me) onthoudAdres(req);
       const b = ['POST', 'PUT'].includes(req.method) ? await body(req) : {};
       const out = await r.fn({ req, res, dev, me, b, q: u.searchParams, p: r.re.exec(u.pathname).groups || {} });
       if (!res.headersSent && !res.destroyed) send(res, 200, out ?? {});   // destroyed: de tv is weggegaan tijdens het wachten (cast.js)
