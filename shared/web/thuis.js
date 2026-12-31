@@ -556,15 +556,25 @@
     var u = new URL('clips.html', document.baseURI);
     return /^https?:$/.test(u.protocol) ? u.href : (N ? N.base() : '') + '/app/clips.html';   // schermen uit het pakket van de Samsung: geen webadres
   }
-  // TizenTube leest 'args' uit de meegegeven gegevens en plakt die achter het adres van YouTube. Rechtstreeks via tizen en niet via
-  // N.openUrl, want dat geeft alleen de video door en niet de lijst.
+  // TizenTube openen met een video of lijst. Nieuwe versies draaien op de YouTube-speler van Samsung zelf (Cobalt): die leest
+  // 'values', net als de gewone YouTube-app. Oudere versies lezen 'args'. Daarom allebei meegeven.
+  // Hier en niet in de schil, want die geeft alleen 'args' door en is alleen met opnieuw installeren te vernieuwen.
   var TIZENTUBE = 'xvvl3S1TT1.TizenTubeStandalone';
   function heeftTizenTube() { try { window.tizen.application.getAppInfo(TIZENTUBE); return true; } catch (e) { return false; } }
-  function openTizenTube(args, mis) {
+  function openTizenTube(wat, mis) {
     try {
       var t = window.tizen;
-      t.application.launchAppControl(new t.ApplicationControl('http://tizen.org/appcontrol/operation/view', null, null, null, [new t.ApplicationControlData('PAYLOAD', [JSON.stringify({ args: args })])]), TIZENTUBE, null, mis);
+      t.application.launchAppControl(new t.ApplicationControl('http://tizen.org/appcontrol/operation/view', null, null, null, [new t.ApplicationControlData('PAYLOAD', [JSON.stringify({ values: wat, args: wat })])]), TIZENTUBE, null, mis);
     } catch (e) { mis(e); }
+  }
+  // Trailers en YouTube-zoekresultaten langs dezelfde weg.
+  if (N && N.samsungHome && heeftTizenTube()) {
+    var gewoonOpenen = N.openUrl;
+    N.openUrl = function (u) {
+      var m = /[?&]v=([\w-]{11})/.exec(u || '');
+      if (!m) return gewoonOpenen.call(N, u);
+      openTizenTube('v=' + m[1], function () { gewoonOpenen.call(N, u); });
+    };
   }
   // "Artiest - Nummer (Official Video)" wordt { w: artiest, t: nummer }.
   function clipNaam(titel, kanaal) {
