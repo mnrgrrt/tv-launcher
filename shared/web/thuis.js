@@ -551,7 +551,7 @@
   // Staat TizenTube op de tv (Samsung), dan speelt die het kanaal: tv-serverr maakt er een YouTube-lijst van (/api/clips/start).
   // Daar regel je spoelen en volgende clip zoals altijd in YouTube. Hieronder gaat over tv's zonder TizenTube.
   // Kanalen staan in clips.json, de speler is clips.html (in een venster, zie daar waarom). Bediening: links/rechts vorige en
-  // volgende clip, omhoog/omlaag ander kanaal, OK pauze, OK vasthouden volgende clip, Terug de kanalen en nog eens Terug weg.
+  // volgende clip, omhoog/omlaag ander kanaal, OK pauze, OK vasthouden volgende clip, Terug de clips van dit kanaal, dan de kanalen, dan weg.
   // Bij een lange clip (vanaf 10 minuten, zoals een concert) en op pauze is links/rechts spoelen. De spoelknoppen doen dat altijd.
   function clipsAdres() {
     var u = new URL('clips.html', document.baseURI);
@@ -659,13 +659,21 @@
     function kanalen(bij) {
       menuEl.innerHTML = ''; menuEl.className = 'c-kies';
       if (!doos) return;
-      var n = 0, doel = null;
-      doos.groepen.forEach(function (g) {
+      var n = 0, doel = null, kols = [];
+      doos.groepen.forEach(function (g, x) {
+        var rij = kols[x] = [];
         var kol = h('div', { class: 'c-kol' }, '<h3>' + esc(g.naam) + '</h3>');
         g.kanalen.forEach(function (k) {
           var j = n++, b = knop(k[0], '', j === nu, function () { clipsVan(j); });
           if (j === (bij == null ? Math.max(0, nu) : bij)) doel = b;
-          kol.appendChild(b);
+          // De kolommen zijn niet even lang: opzij naar dezelfde rij, of de laatste. Aan de rand blijf je staan (niet het menu van Sjuul TV in).
+          b._move = function (dir) {
+            var y = rij.indexOf(b), naar = dir === 'left' ? kols[x - 1] : dir === 'right' ? kols[x + 1] : rij;
+            if (dir === 'up') y--; else if (dir === 'down') y++; else if (naar) y = Math.min(y, naar.length - 1);
+            if (naar && naar[y]) focus(naar[y]);
+            return true;
+          };
+          rij.push(b); kol.appendChild(b);
         });
         menuEl.appendChild(kol);
       });
@@ -707,7 +715,7 @@
             d.slice(n, n + 60).forEach(function (o, i) {
               var b = knop(o.x.w, [o.x.t, o.x.s >= 600 ? uur(o.x.s) : ''].filter(Boolean).join('  \u00b7  '), false, function () { zet(j, o.x.id); }), nr = n + i;
               b._onfocus = function () { if (nr >= n - 15 && n < d.length) meer(); };
-              b._move = function (dir) { if (dir === 'left') { focus(actief || eerst); return true; } if (dir === 'right') return true; };
+              b._move = function (dir) { if (dir === 'left') { focus(actief || eerst); return true; } return dir === 'right' || (dir === 'up' && nr === 0) || (dir === 'down' && nr === d.length - 1); };
               re.appendChild(b);
             });
             n = Math.min(d.length, n + 60);
@@ -740,7 +748,7 @@
       lab.textContent = k[0]; K.keep('clips-kanaal', k[1]);
       stuur({ doe: 'kanaal', slug: k[1], lijst: doos.lijst, eigen: eigen ? eigen.map(function (x) { return x[0]; }) : null, vast: doos.opVolgorde.indexOf(k[1]) >= 0, kies: kies || '' });
       kiezer(false);
-      if (!K.kept('clips-uitleg2', 365 * 864e5)) { K.keep('clips-uitleg2', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: alle kanalen.', 12000); }
+      if (!K.kept('clips-uitleg2', 365 * 864e5)) { K.keep('clips-uitleg2', 1); toast('Links en rechts: andere clip, bij een concert spoelen. Omhoog en omlaag: ander kanaal. OK: pauze, vasthouden is volgende clip. Terug: clip of kanaal kiezen.', 12000); }
     }
     function bericht(e) {
       if (!el.isConnected) { opruimen(); return; }
@@ -765,7 +773,7 @@
     window.addEventListener('message', bericht); document.addEventListener('visibilitychange', weg);
     S.clips = { el: el, speelt: function () { return el.isConnected && speelt; } };
     a._onback = function () {
-      if (menuEl.hidden) { kiezer(true); return true; }
+      if (menuEl.hidden) { kiezer(true); clipsVan(nu); return true; }   // tijdens het kijken: eerst de clips van dit kanaal, dan de kanalen
       if (menuEl._terug) { menuEl._terug(); return true; }
       return false;
     };
