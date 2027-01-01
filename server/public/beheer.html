@@ -76,7 +76,7 @@ nav.tabs button.on{background:var(--acc);color:var(--acctxt);border-color:var(--
  <div class="card" data-tab="koppelingen"><h2>Koppelingen</h2><p class="dim">Velden met •••• zijn ingesteld. Laat leeg om niets te veranderen.</p><div class="grid" id="settings"></div>
   <button id="save">Opslaan</button> <span class="dim" id="saved"></span>
   <button class="ghost" id="fanarttest" style="margin-left:12px">fanart.tv-sleutel testen</button> <span class="dim" id="fanartmsg"></span></div>
- <div class="card" data-tab="koppelingen"><h2>Klaarzetten</h2><p class="dim">Hiermee komen films en series binnen die je in Sjuul TV klaarzet. Automatisch: wat de meeste titels nu al hebben.</p><div class="grid" id="arr"></div><span class="dim" id="arrmsg"></span></div>
+ <div class="card" data-tab="koppelingen"><h2>Klaarzetten</h2><p class="dim">Hiermee komen films en series binnen die je in Sjuul TV klaarzet. Automatisch: wat de meeste titels nu al hebben.</p><div class="grid" id="arr"></div><p class="dim">Meldingen op je telefoon: vul bij de instellingen de HA-webhook in.</p><button type="button" id="hatest">Testmelding</button> <span class="dim" id="arrmsg"></span></div>
  <div class="card" data-tab="overzicht"><h2>Gids</h2><div class="dim" id="epg"></div></div>
  <div class="card" data-tab="beheer"><h2>Beheerders</h2><div id="users"></div>
   <div class="grid"><div><label>Naam</label><input id="uname" autocomplete="off"></div><div><label>Wachtwoord</label><input id="upw" type="password" autocomplete="new-password"></div></div>
@@ -99,7 +99,7 @@ plexUrl:'Plex-adres',plexToken:'Plex-token',osKey:'OpenSubtitles-sleutel',osUser
 radarrUrl:'Radarr-adres',radarrKey:'Radarr-sleutel',sonarrUrl:'Sonarr-adres',sonarrKey:'Sonarr-sleutel',categories:'Zenderregels (url)',haWebhook:'HA-webhook',
 omdbKey:'OMDb-sleutel (IMDb-cijfers)',youtubeKey:'YouTube-sleutel (live zoeken)',weatherPlace:'Plaats voor het weer (schermbeveiliging)',fanartKey:'fanart.tv: projectsleutel (API key)',fanartClient:'fanart.tv: persoonlijke sleutel (mag leeg)',
 opnUrl:'OPNsense-adres (https://…), voor land kiezen',opnKey:'OPNsense: API-sleutel',opnSecret:'OPNsense: API-geheim',opnFinger:'OPNsense: vingerafdruk certificaat (staat in de melding bij Bronnen)',vpnLands:'Landen: Naam=CODE; Naam=CODE (bv. Verenigde Staten=US; Verenigd Koninkrijk=GB)'};
-const SECRET=['pass','tmdbToken','plexToken','osKey','osPass','radarrKey','sonarrKey','omdbKey','youtubeKey','fanartKey','fanartClient','opnKey','opnSecret'];
+const SECRET=['pass','tmdbToken','plexToken','osKey','osPass','radarrKey','sonarrKey','omdbKey','youtubeKey','fanartKey','fanartClient','opnKey','opnSecret','haWebhook'];
 const NAMES={dispatcharr:'Dispatcharr (live tv, films, series)',plex:'Plex',radarr:'Radarr',sonarr:'Sonarr',tmdb:'TMDB (voorstellen, info)',omdb:'OMDb (IMDb-cijfers)',fanart:'fanart.tv (achtergronden per seizoen)',opensubtitles:'OpenSubtitles (ondertitels)',youtube:'YouTube (live zoeken)',opnsense:'OPNsense (land kiezen via NordVPN)'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const when=t=>t?new Date(t).toLocaleString('nl-NL',{dateStyle:'short',timeStyle:'short'}):'nooit';
@@ -163,6 +163,7 @@ async function load(){upd().catch(()=>{});mtv().catch(()=>{});const d=await api(
  $('users').innerHTML=d.users.map(u=>`<div class="row"><div>${esc(u.name)}<div class="dim">laatst ingelogd ${when(u.last_login)}</div></div><button class="ghost" data-deluser="${u.id}">Verwijderen</button></div>`).join('');
  $('log').innerHTML=d.log.map(l=>`<div class="row"><div>${esc(l.what)}</div><div class="dim">${esc(l.who)} · ${when(l.at)}</div></div>`).join('')||'<div class="dim">Nog niets.</div>'}
 
+$('hatest').onclick=async()=>{$('arrmsg').textContent='Versturen…';const r=await api('POST','/api/admin/melding',{}).catch(e=>({error:e.message}));$('arrmsg').textContent=r.error||'Verstuurd, kijk op je telefoon'};
 // Klaarzetten: kwaliteit en map per dienst. Een keuze wordt meteen opgeslagen.
 async function drawArr(cur){const a=await api('GET','/api/admin/arr').catch(e=>({radarr:{error:e.message},sonarr:{error:e.message}}));
  const sel=(k,label,opts,auto)=>`<div><label>${label}</label><select data-arr="${k}" style="width:100%"><option value="">Automatisch (${esc(auto)})</option>${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===cur[k]?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`;
