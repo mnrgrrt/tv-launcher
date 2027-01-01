@@ -26,6 +26,8 @@ import * as vpn from './vpn.js';
 import * as screens from './screens.js';
 import * as cast from './cast.js';
 import * as clips from './clips.js';
+import * as arr from './arr.js';
+import * as requests from './requests.js';
 
 const PORT = +process.env.PORT || 8484;
 const WEB = screens.WEB;
@@ -100,6 +102,9 @@ on('POST', '/api/admin/devices/:id', 'admin', async ({ p, b, me }) => {
   return auth.devices();
 });
 on('GET', '/api/admin/vpn', 'admin', () => vpn.test());
+// Klaarzetten: uit welke kwaliteitsprofielen en mappen je kunt kiezen.
+on('GET', '/api/admin/arr', 'admin', async () => Object.fromEntries(await Promise.all([['radarr', 'movie'], ['sonarr', 'tv']].map(async ([k, t]) =>
+  [k, arr.ingesteld(t) ? await arr.keuzes(t).catch(e => ({ error: e.message })) : { error: 'niet ingesteld' }]))));
 // Schermen voor apparaten die ze zelf bewaren (Samsung-versie). have = de versie die het apparaat al heeft.
 on('GET', '/api/screens', 'device', ({ q, dev }) => screens.bundle(dev.channel, q.get('have')));
 on('POST', '/api/admin/profiles/:id/move', 'admin', ({ p, b }) => { profiles.move(p.id, +b.dir); return profiles.list(); });
@@ -228,7 +233,7 @@ on('POST', '/api/hls/stop', 'device', ({ b, dev }) => { hls.stop(String(b.id || 
 on('GET', '/api/foryou', 'device', async ({ q }) => {
   const prof = +q.get('profile') || 1;
   const l = await catalog.forYou(catalog.prefsOf(profileOf(prof)), taste.forProfile(prof, taste.lookup));
-  return { now: l.now.map(o => withSources(o.kind)(o)), later: l.later };
+  return { now: l.now.map(o => withSources(o.kind)(o)), later: metVraag(l.later) };
 });
 on('POST', '/api/clips/start', 'device', ({ b }) => clips.start(b || {}));
 on('GET', '/api/clips/names', 'device', ({ q }) => clips.namen({ slug: q.get('slug') }));
@@ -274,7 +279,24 @@ on('GET', '/api/plex/play/:key', 'device', ({ p, q }) => plex.playItem(+p.key, p
 on('GET', '/api/search', 'device', async ({ q }) => {
   const s = (q.get('q') || '').trim(); if (s.length < 2) return {};
   const [own, guide, yt] = await Promise.all([catalog.search(s).catch(() => []), epg.searchGuide(s).catch(() => ({})), youtube.search(s).catch(() => ({ live: [], upcoming: [], videos: [], error: true }))]);
-  return { guide, titles: own.map(o => withSources(o.kind)(o)), youtube: yt };
+  return { guide, titles: own.map(o => withSources(o.kind)(o)), more: metVraag(await catalog.elsewhere(s, own).catch(() => [])), youtube: yt };
+});
+// Titels die je niet hebt: asked = al klaargezet.
+function metVraag(l) { const g = requests.gevraagd(); return l.map(o => (g.has((o.kind === 'series' ? 'tv' : 'movie') + o.tmdb) ? { ...o, asked: true } : o)); }
+// Klaarzetten in Radarr en Sonarr. Een vastgezet apparaat vraagt altijd als zijn eigen profiel.
+const wie = (dev, id) => (dev.locked && dev.profile ? dev.profile : +id || 1);
+on('GET', '/api/requests', 'device', async ({ dev, q }) => ({ boss: requests.magAlles(wie(dev, q.get('profile'))), list: await Promise.all((await requests.lijst()).map(async x => {
+  // Staat hij al in Plex of op IPTV, dan opent de tegel meteen de titel die je kunt afspelen.
+  const kind = x.type === 'tv' ? 'series' : 'movie', o = (await catalog.items(kind).catch(() => null))?.byTmdb.get(x.tmdb);
+  return { ...x, plex: o?.plex || null, vod: o?.vod ? withVod(kind, o.vod) : null };
+})) }));
+on('GET', '/api/requests/title', 'device', ({ q }) => requests.titel(q.get('type') === 'tv' ? 'tv' : 'movie', Math.trunc(+q.get('tmdb')) || 0));
+on('POST', '/api/requests', 'device', async ({ dev, b }) => {
+  const r = await requests.vraagAan(wie(dev, b.profile), b);
+  auth.audit(dev.name, 'klaargezet: ' + r.request.title); return r;
+});
+on('POST', '/api/requests/:id', 'device', async ({ dev, p, b }) => {
+  const t = await requests.besluit(wie(dev, b.profile), p.id, String(b.do || '')); auth.audit(dev.name, `klaarzetten, ${b.do}: ${t}`); return { ok: true };
 });
 // Laatst gezocht (per profiel)
 on('GET', '/api/searches', 'device', ({ q }) => searches.list(+q.get('profile') || 1));
@@ -437,4 +459,7 @@ setInterval(() => catalog.enrich().catch(() => {}), 3600e3);
 // Land kiezen: OPNsense vergeet zijn externe aliassen bij een herstart. Elke 5 minuten alles terugzetten zoals het hoort.
 setTimeout(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 15e3);
 setInterval(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 5 * 60e3);
+// Klaarzetten: wachtende verzoeken, wat er binnen is en het volgende seizoen.
+setTimeout(() => requests.ronde(), 60e3);
+setInterval(() => requests.ronde(), 10 * 60e3);
 process.on('SIGTERM', () => { hls.stopAll(); server.close(); db.close(); process.exit(0); });

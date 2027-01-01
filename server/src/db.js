@@ -49,6 +49,7 @@ const ENV = {
   tmdbToken: 'THUIS_TMDB', plexUrl: 'THUIS_PLEX_URL', plexToken: 'THUIS_PLEX_TOKEN',
   osKey: 'THUIS_OPENSUBTITLES_KEY', osUser: 'THUIS_OPENSUBTITLES_USER', osPass: 'THUIS_OPENSUBTITLES_PASS',
   radarrUrl: 'THUIS_RADARR_URL', radarrKey: 'THUIS_RADARR_KEY', sonarrUrl: 'THUIS_SONARR_URL', sonarrKey: 'THUIS_SONARR_KEY',
+  radarrProfile: 'THUIS_RADARR_PROFILE', radarrRoot: 'THUIS_RADARR_ROOT', sonarrProfile: 'THUIS_SONARR_PROFILE', sonarrRoot: 'THUIS_SONARR_ROOT',
   categories: 'THUIS_CATEGORIES', haWebhook: 'THUIS_HA_WEBHOOK', omdbKey: 'THUIS_OMDB_KEY', youtubeKey: 'THUIS_YOUTUBE_KEY', weatherPlace: 'THUIS_WEATHER_PLACE', fanartKey: 'THUIS_FANART_KEY', fanartClient: 'THUIS_FANART_CLIENT',
   opnUrl: 'THUIS_OPNSENSE_URL', opnKey: 'THUIS_OPNSENSE_KEY', opnSecret: 'THUIS_OPNSENSE_SECRET', opnFinger: 'THUIS_OPNSENSE_FINGERPRINT', vpnLands: 'THUIS_VPN_LANDS', webAdres: 'THUIS_WEB_ADDRESS'
 };

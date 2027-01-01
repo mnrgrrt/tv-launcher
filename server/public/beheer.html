@@ -67,6 +67,7 @@ nav.tabs button.on{background:var(--acc);color:var(--acctxt);border-color:var(--
  <div class="card" data-tab="koppelingen"><h2>Koppelingen</h2><p class="dim">Velden met •••• zijn ingesteld. Laat leeg om niets te veranderen.</p><div class="grid" id="settings"></div>
   <button id="save">Opslaan</button> <span class="dim" id="saved"></span>
   <button class="ghost" id="fanarttest" style="margin-left:12px">fanart.tv-sleutel testen</button> <span class="dim" id="fanartmsg"></span></div>
+ <div class="card" data-tab="koppelingen"><h2>Klaarzetten</h2><p class="dim">Hiermee komen films en series binnen die je in Sjuul TV klaarzet. Automatisch: wat de meeste titels nu al hebben.</p><div class="grid" id="arr"></div><span class="dim" id="arrmsg"></span></div>
  <div class="card" data-tab="overzicht"><h2>Gids</h2><div class="dim" id="epg"></div></div>
  <div class="card" data-tab="beheer"><h2>Beheerders</h2><div id="users"></div>
   <div class="grid"><div><label>Naam</label><input id="uname" autocomplete="off"></div><div><label>Wachtwoord</label><input id="upw" type="password" autocomplete="new-password"></div></div>
@@ -148,16 +149,23 @@ async function load(){upd().catch(()=>{});const d=await api('GET','/api/admin/se
   ${p.id>1?`<button class="ghost" data-move="${p.id}" data-dir="-1" aria-label="Omhoog">↑</button><button class="ghost" data-move="${p.id}" data-dir="1" aria-label="Omlaag">↓</button>`:''}
   <button class="ghost" data-pick="${p.id}">Avatar kiezen</button><button class="ghost" data-upload="${p.id}">Eigen foto</button><button class="ghost" data-hist="${p.id}" title="Kijkactiviteit van Netflix (csv), voor de smaak van dit profiel">Kijkgeschiedenis${p.history?' ('+p.history+')':''}</button>${p.id>1?`<button class="ghost" data-delprofile="${p.id}">Verwijderen</button>`:''}</div></div>`).join('');
  $('settings').innerHTML=Object.keys(F).map(k=>`<div><label>${F[k]}</label><input data-k="${k}" ${SECRET.includes(k)?'type="password" autocomplete="off" placeholder="'+(d.settings[k]?'••••':'')+'"':'value="'+esc(d.settings[k])+'"'}></div>`).join('');
+ drawArr(d.settings);
  const e=d.epg;$('epg').textContent=e.at?`${e.count} programma's bewaard`+(e.oldest?`, terug tot ${when(e.oldest)}`:'')+`. Laatst bijgewerkt ${when(e.at)}.`+(e.error?` Laatste poging mislukt: ${e.error}`:''):(e.error?'Fout: '+e.error:'Nog niet geladen');
  $('users').innerHTML=d.users.map(u=>`<div class="row"><div>${esc(u.name)}<div class="dim">laatst ingelogd ${when(u.last_login)}</div></div><button class="ghost" data-deluser="${u.id}">Verwijderen</button></div>`).join('');
  $('log').innerHTML=d.log.map(l=>`<div class="row"><div>${esc(l.what)}</div><div class="dim">${esc(l.who)} · ${when(l.at)}</div></div>`).join('')||'<div class="dim">Nog niets.</div>'}
 
+// Klaarzetten: kwaliteit en map per dienst. Een keuze wordt meteen opgeslagen.
+async function drawArr(cur){const a=await api('GET','/api/admin/arr').catch(e=>({radarr:{error:e.message},sonarr:{error:e.message}}));
+ const sel=(k,label,opts,auto)=>`<div><label>${label}</label><select data-arr="${k}" style="width:100%"><option value="">Automatisch (${esc(auto)})</option>${opts.map(([v,t])=>`<option value="${esc(v)}" ${String(v)===cur[k]?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`;
+ $('arr').innerHTML=[['radarr','Films'],['sonarr','Series']].map(([k,n])=>{const x=a[k];if(x.error)return`<div class="dim">${n}: ${esc(x.error)}</div>`;
+  return sel(k+'Profile',n+': kwaliteit',x.profielen.map(p=>[p.id,p.name]),x.autoProfiel)+sel(k+'Root',n+': map',x.mappen.map(m=>[m.path,`${m.path} (${Math.round(m.free/1e9)} GB vrij)`]),x.autoMap)}).join('')}
 let PROF=[],AV=null,PICK=0,PLEX=null;
 document.addEventListener('change',async e=>{const t=e.target.dataset;
  if(t.plexsel){const v=e.target.value,u=(PLEX||[]).find(x=>x.value===v);let pin='';
   if(u&&u.pin){pin=prompt('Pincode van het Plex-profiel '+u.name+' (4 cijfers)');if(pin===null){load();return}pin=pin.trim()}
   try{await api('POST','/api/admin/profiles/'+t.plexsel+'/plex',{user:v,pin});load()}catch(x){alert(x.message);load()}return}
  if(t.admin){try{await api('POST','/api/admin/profiles/'+t.admin+'/admin',{admin:e.target.checked});load()}catch(x){alert(x.message)}return}
+ if(t.arr){try{await api('POST','/api/admin/settings',{[t.arr]:e.target.value});$('arrmsg').textContent='Opgeslagen';setTimeout(()=>$('arrmsg').textContent='',2000)}catch(x){$('arrmsg').textContent=x.message}return}
  if(!t.dev)return;const v=e.target.type==='checkbox'?e.target.checked:e.target.value;
  try{await api('POST','/api/admin/devices/'+t.dev,{[t.f]:t.f==='profile'?+v:v});load()}catch(x){alert(x.message)}});
 async function picker(id){PICK=id;if(!AV)AV=await (await fetch('/avatars/index.json')).json();const p=PROF.find(x=>x.id==id);$('pkt').textContent='Avatar voor '+(p?p.name:'');

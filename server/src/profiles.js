@@ -96,6 +96,7 @@ export function save(p) {
 export const remove = id => {
   if (+id === 1) return;                     // Samen blijft altijd
   for (const t of ['profiles', 'progress', 'mylist', 'favorites', 'history', 'searches']) db.prepare(`DELETE FROM ${t} WHERE ${t === 'profiles' ? 'id' : 'profile'} = ?`).run(+id);
+  db.prepare('UPDATE requests SET profile = 1 WHERE profile = ?').run(+id);   // wat dit profiel klaarzette, blijft onderweg
   const f = photoFile(id); if (f) fs.rmSync(path.join(PHOTOS, f));
   db.prepare('UPDATE devices SET profile = 0, locked = 0 WHERE profile = ?').run(+id);
 };
