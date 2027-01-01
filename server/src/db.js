@@ -53,7 +53,7 @@ const ENV = {
   categories: 'THUIS_CATEGORIES', haWebhook: 'THUIS_HA_WEBHOOK', omdbKey: 'THUIS_OMDB_KEY', youtubeKey: 'THUIS_YOUTUBE_KEY', weatherPlace: 'THUIS_WEATHER_PLACE', fanartKey: 'THUIS_FANART_KEY', fanartClient: 'THUIS_FANART_CLIENT',
   opnUrl: 'THUIS_OPNSENSE_URL', opnKey: 'THUIS_OPNSENSE_KEY', opnSecret: 'THUIS_OPNSENSE_SECRET', opnFinger: 'THUIS_OPNSENSE_FINGERPRINT', vpnLands: 'THUIS_VPN_LANDS', webAdres: 'THUIS_WEB_ADDRESS'
 };
-export const SECRET = ['pass', 'tmdbToken', 'plexToken', 'osKey', 'osPass', 'radarrKey', 'sonarrKey', 'omdbKey', 'youtubeKey', 'fanartKey', 'fanartClient', 'opnKey', 'opnSecret'];
+export const SECRET = ['pass', 'tmdbToken', 'plexToken', 'osKey', 'osPass', 'radarrKey', 'sonarrKey', 'omdbKey', 'youtubeKey', 'fanartKey', 'fanartClient', 'opnKey', 'opnSecret', 'haWebhook'];
 export function S(k) {
   const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(k);
   if (row && row.value !== '') return row.value;

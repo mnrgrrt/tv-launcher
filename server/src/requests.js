@@ -6,12 +6,16 @@ import * as arr from './arr.js';
 import * as tmdb from './tmdb.js';
 import * as catalog from './catalog.js';
 import * as profiles from './profiles.js';
+import { sign, verify } from './auth.js';
+import { stuur } from './melding.js';
 
 // mode: 'film', 'stap' (seizoen voor seizoen), 'alles', 'seizoen' (losse seizoenen) of 'nieuw' (alleen nieuwe afleveringen).
 // status: 'wacht' (op akkoord), 'door' (staat in Radarr of Sonarr), 'binnen' of 'nee' (afgewezen).
 db.exec(`CREATE TABLE IF NOT EXISTS requests (
   id INTEGER PRIMARY KEY AUTOINCREMENT, profile INTEGER, type TEXT, tmdb INTEGER, tvdb INTEGER DEFAULT 0, title TEXT, year TEXT, poster TEXT,
   mode TEXT, seasons TEXT DEFAULT '[]', status TEXT, reason TEXT DEFAULT '', added INTEGER, updated INTEGER, UNIQUE (type, tmdb))`);
+// gemeld: seizoenen waarvan al gemeld is dat ze klaarstaan.
+if (!db.prepare('PRAGMA table_info(requests)').all().some(c => c.name === 'gemeld')) db.exec("ALTER TABLE requests ADD COLUMN gemeld TEXT DEFAULT '[]'");
 
 const MAX_SEIZOENEN = 3, MAX_AFL = 40, MIN_VRIJ = 200e9, DAG = 864e5;
 const MODES = ['stap', 'alles', 'seizoen', 'nieuw'];
@@ -69,6 +73,7 @@ async function doe(p, type, id, b) {
     ON CONFLICT(type, tmdb) DO UPDATE SET profile = CASE WHEN requests.status = 'nee' THEN excluded.profile ELSE requests.profile END, tvdb = excluded.tvdb, title = excluded.title, year = excluded.year, poster = excluded.poster,
       mode = excluded.mode, seasons = excluded.seasons, status = excluded.status, reason = excluded.reason, added = excluded.added, updated = excluded.updated`)
     .run(p.id, type, id, r.tvdb, d.title, d.year, d.poster, r.mode, r.seasons, status, reason, nu, nu);
+  if (reason) meldVraag(rijVan(type, id));
   return titel(type, id);
 }
 
@@ -120,11 +125,34 @@ export async function besluit(profile, id, wat) {
     if (r.mode === 'stap') zet(r.id, { mode: 'seizoen' }); return r.title;
   }
   if (r.status !== 'wacht') throw fout('Dit verzoek wacht niet meer', 409);
-  if (wat === 'intrekken') { if (!baas && !eigen) throw fout('Alleen wie dit vroeg kan het intrekken', 403); db.prepare('DELETE FROM requests WHERE id = ?').run(r.id); return r.title; }
+  if (wat === 'intrekken') { if (!baas && !eigen) throw fout('Alleen wie dit vroeg kan het intrekken', 403); db.prepare('DELETE FROM requests WHERE id = ?').run(r.id); stuur({ soort: 'weg', tag: tagVan(r) }); return r.title; }
   if (!['akkoord', 'nee'].includes(wat)) throw fout('Onbekende keuze');
   if (!baas) throw fout('Dit profiel mag niet goedkeuren', 403);
-  if (wat === 'nee') { zet(r.id, { status: 'nee' }); return r.title; }
-  await doorgeven(r); zet(r.id, { status: 'door', reason: '' }); return r.title;
+  await beslis(r, wat); stuur({ soort: 'weg', tag: tagVan(r) }); return r.title;
+}
+async function beslis(r, wat) {
+  if (wat === 'nee') return zet(r.id, { status: 'nee' });
+  await doorgeven(r); zet(r.id, { status: 'door', reason: '' });
+}
+
+// ---------- meldingen op de telefoon (via Home Assistant) ----------
+// Akkoord en Afwijzen in de melding: elke knop heeft een ondertekende code voor dit ene verzoek en deze ene keuze, 14 dagen geldig.
+// 'added' zit erin, zodat een oude melding niets doet als dezelfde titel later opnieuw gevraagd wordt.
+const tagVan = r => 'sjuul_klaarzetten_' + r.id;
+const code = (r, wat) => sign(`klaarzetten/${r.id}/${wat}/${r.added}`, 14 * 24);
+function meldVraag(r) {
+  const s = seizoenenVan(r), wat = r.type === 'movie' ? 'de film' : r.mode === 'nieuw' ? 'nieuwe afleveringen van' : s.length === 1 ? `seizoen ${s[0]} van` : `${s.length} seizoenen van`;
+  const waarom = r.reason === 'schijf' ? 'De schijf is bijna vol, dus dit wacht tot je akkoord geeft of er weer ruimte is.' : 'Zonder antwoord gaat het na 24 uur vanzelf door.';
+  return stuur({ soort: 'vraag', tag: tagVan(r), titel: 'Klaarzetten?', tekst: `${profielOf(r.profile)?.name || 'Iemand'} vraagt ${wat} ${r.title}. ${waarom}`, plaatje: r.poster || '', ja: code(r, 'akkoord'), nee: code(r, 'nee') });
+}
+const meldKlaar = (r, n) => stuur({ soort: 'klaar', tag: tagVan(r) + (n ? '_' + n : ''), titel: 'Staat klaar', tekst: n ? `${r.title}, seizoen ${n}` : r.title, plaatje: r.poster || '' });
+/** Antwoord vanaf de telefoon. De code is het bewijs; er is geen gekoppeld apparaat bij nodig. */
+export async function antwoord(c) {
+  c = String(c || '').slice(0, 300); const m = /^klaarzetten\/(\d+)\/(akkoord|nee)\/(\d+)\?/.exec(c);
+  if (!m || !verify(c)) throw fout('Deze knop is verlopen of klopt niet', 403);
+  const r = opId(m[1]); if (r.status !== 'wacht' || r.added !== +m[3]) throw fout(`${r.title}: dit verzoek wacht niet meer`, 409);
+  await beslis(r, m[2]);
+  return { titel: r.title, tekst: m[2] === 'nee' ? `${r.title} is afgewezen` : `${r.title} wordt klaargezet` };
 }
 
 /** Elke 10 minuten: wat 24 uur wacht alsnog doorgeven, zien wat er binnen is, en het volgende seizoen klaarzetten. */
@@ -136,18 +164,25 @@ export async function ronde() {
       try {
         if (r.status === 'wacht') {
           const tijd = r.reason === 'schijf' || Date.now() - r.added > DAG;
-          if (tijd && !(await schijfVol(r.type))) { await doorgeven(r); zet(r.id, { status: 'door', reason: '' }); }
+          if (tijd && !(await schijfVol(r.type))) { await beslis(r, 'akkoord'); stuur({ soort: 'weg', tag: tagVan(r) }); }
           continue;
         }
         const st = await arr.stand(r.type, arrId(r)); if (!st) continue;
         const wil = seizoenenVan(r), mijn = (st.seasons || []).filter(s => wil.includes(s.n));
         if (r.type === 'movie' ? st.code === 'binnen' : ['seizoen', 'alles'].includes(r.mode) && mijn.length && mijn.every(s => s.code === 'binnen')) {
-          zet(r.id, { status: 'binnen' }); setTimeout(() => catalog.rebuild(r.type === 'tv' ? 'series' : 'movie').catch(() => {}), 60e3).unref(); continue;
+          zet(r.id, { status: 'binnen' }); if (r.type === 'movie') meldKlaar(r); else meldSeizoenen(r, mijn); setTimeout(() => catalog.rebuild(r.type === 'tv' ? 'series' : 'movie').catch(() => {}), 60e3).unref(); continue;
         }
+        meldSeizoenen(r, mijn);
         if (r.mode === 'stap') await volgende(r, st.seasons, wil);
       } catch (e) { console.error('klaarzetten:', r.title, e.message); }
     }
   } finally { loopt = false; }
+}
+/** Elk gevraagd seizoen dat compleet is, één keer melden. */
+function meldSeizoenen(r, mijn) {
+  const al = JSON.parse(r.gemeld || '[]'), nieuw = mijn.filter(s => s.code === 'binnen' && !al.includes(s.n)).map(s => s.n); if (!nieuw.length) return;
+  db.prepare('UPDATE requests SET gemeld = ? WHERE id = ?').run(JSON.stringify([...al, ...nieuw]), r.id);
+  for (const n of nieuw) meldKlaar(r, n);
 }
 /** Zit iemand in de laatste twee afleveringen van het nieuwste gevraagde seizoen? Dan het volgende seizoen. */
 async function volgende(r, seasons, wil) {

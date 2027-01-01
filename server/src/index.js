@@ -28,6 +28,7 @@ import * as cast from './cast.js';
 import * as clips from './clips.js';
 import * as arr from './arr.js';
 import * as requests from './requests.js';
+import { stuur } from './melding.js';
 import * as clipkanalen from './clipkanalen.js';
 
 const PORT = +process.env.PORT || 8484;
@@ -296,6 +297,9 @@ on('GET', '/api/requests', 'device', async ({ dev, q }) => ({ boss: requests.mag
   return { ...x, plex: o?.plex || null, vod: o?.vod ? withVod(kind, o.vod) : null };
 })) }));
 on('GET', '/api/requests/title', 'device', ({ q }) => requests.titel(q.get('type') === 'tv' ? 'tv' : 'movie', Math.trunc(+q.get('tmdb')) || 0));
+// Akkoord of Afwijzen vanaf de telefoon, doorgegeven door Home Assistant. Open, maar alleen met een code die deze server zelf ondertekende.
+on('POST', '/api/requests/antwoord', 'open', async ({ b }) => { const r = await requests.antwoord(b.code); auth.audit('telefoon', r.tekst); return r; });
+on('POST', '/api/admin/melding', 'admin', async () => ({ error: await stuur({ soort: 'klaar', tag: 'sjuul_test', titel: 'Sjuul TV', tekst: 'De meldingen werken', plaatje: '' }) }));
 on('POST', '/api/requests', 'device', async ({ dev, b }) => {
   const r = await requests.vraagAan(wie(dev, b.profile), b);
   auth.audit(dev.name, 'klaargezet: ' + r.request.title); return r;
