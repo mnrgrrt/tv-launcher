@@ -28,6 +28,7 @@ import * as cast from './cast.js';
 import * as clips from './clips.js';
 import * as arr from './arr.js';
 import * as requests from './requests.js';
+import * as clipkanalen from './clipkanalen.js';
 
 const PORT = +process.env.PORT || 8484;
 const WEB = screens.WEB;
@@ -127,6 +128,10 @@ on('POST', '/api/admin/photos', 'admin', ({ b, me }) => { const l = photos.add(b
 on('DELETE', '/api/admin/photos/:album/:file', 'admin', ({ p, me }) => { const l = photos.remove(p.album, p.file); auth.audit(me.name, `foto weggehaald uit album ${p.album}: ${p.file}`); return l; });
 on('POST', '/api/admin/profiles', 'admin', ({ b, me }) => { profiles.save(b); auth.audit(me.name, 'profiel opgeslagen: ' + b.name); return profiles.list(); });
 on('DELETE', '/api/admin/profiles/:id', 'admin', ({ p, me }) => { profiles.remove(p.id); auth.audit(me.name, 'profiel verwijderd #' + p.id); return profiles.list(); });
+// Eigen MTV-kanalen (clipkanalen.js).
+on('GET', '/api/admin/clips', 'admin', () => ({ key: !!S('youtubeKey'), channels: clipkanalen.alles() }));
+on('POST', '/api/admin/clips', 'admin', ({ b, me }) => { const n = clipkanalen.bewaar(b || {}); auth.audit(me.name, 'MTV-kanaal ' + (b.id ? 'aangepast: ' : 'toegevoegd: ') + n); return { ok: true }; });
+on('DELETE', '/api/admin/clips/:id', 'admin', ({ p, me }) => { auth.audit(me.name, 'MTV-kanaal verwijderd: ' + clipkanalen.weg(p.id)); return { ok: true }; });
 on('POST', '/api/admin/users', 'admin', ({ b, me }) => { auth.addUser(b.name, b.password); auth.audit(me.name, 'beheerder toegevoegd: ' + b.name); return auth.users(); });
 on('DELETE', '/api/admin/users/:id', 'admin', ({ p, me }) => { auth.removeUser(p.id, me); auth.audit(me.name, 'beheerder verwijderd #' + p.id); return auth.users(); });
 on('POST', '/api/admin/password', 'admin', ({ b, me }) => { auth.changePw(me, b.old, b.password); auth.audit(me.name, 'eigen wachtwoord gewijzigd'); return { ok: true }; });
@@ -235,7 +240,7 @@ on('GET', '/api/foryou', 'device', async ({ q }) => {
   const l = await catalog.forYou(catalog.prefsOf(profileOf(prof)), taste.forProfile(prof, taste.lookup));
   return { now: l.now.map(o => withSources(o.kind)(o)), later: metVraag(l.later) };
 });
-on('POST', '/api/clips/start', 'device', ({ b }) => clips.start(b || {}));
+on('GET', '/api/clips/channels', 'device', () => clipkanalen.voorTv());
 on('GET', '/api/clips/names', 'device', ({ q }) => clips.namen({ slug: q.get('slug') }));
 on('GET', '/api/services/logos', 'device', () => tmdb.logos().catch(() => ({})));
 on('GET', '/api/art/:type/:id', 'device', ({ p }) => tmdb.art(p.type === 'tv' ? 'tv' : 'movie', +p.id).catch(() => ({})));
@@ -449,6 +454,8 @@ setTimeout(() => catalog.warm(), 3000);
 // Testschermen (Samsung op het testkanaal): bij start en elke 10 minuten kijken of er een nieuwe testversie is.
 setTimeout(() => screens.refreshTest(), 20e3);
 setInterval(() => screens.refreshTest(), 10 * 60e3);
+// Eigen MTV-kanalen die nog leeg zijn alvast vullen.
+setTimeout(() => clipkanalen.vulLege(slug => clips.namen({ slug })).catch(e => console.error('MTV-kanalen:', e.message)), 30e3);
 // Gids bij start en elke 6 uur verversen.
 setTimeout(() => epg.refresh(), 5000);
 setInterval(() => epg.refresh(), 6 * 3600e3);

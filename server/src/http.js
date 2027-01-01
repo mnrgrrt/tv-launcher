@@ -7,7 +7,7 @@ export async function http(url, opt = {}) {
     const text = await r.text();
     if (!r.ok) {
       // De melding van de dienst zelf erbij (bv. OMDb: "Request limit reached!"), kort en zonder adressen.
-      let why = ''; try { const j = JSON.parse(text); why = String(j.Error || j.error || j.message || j.status_message || j[0]?.errorMessage || ''); } catch {}
+      let why = ''; try { const j = JSON.parse(text); why = String(j.Error || j.error?.message || j.error || j.message || j.status_message || j[0]?.errorMessage || ''); } catch {}
       why = why.replace(/\w+:\/\/\S+/g, '').trim().slice(0, 80);
       throw new Error(`fout ${r.status}${opt.what ? ' bij ' + opt.what : ''}${why ? ': ' + why : ''}`);
     }
