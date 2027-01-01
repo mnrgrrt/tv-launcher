@@ -131,7 +131,7 @@
   function tap(el, fn) { el.onclick = fn; return el; }
   function badges(o) {
     var b = (o.sources || []).map(function (s) { return '<i class="ic ' + s + '"></i>'; });
-    return '<div class="badges">' + (b.length ? b.join('') : '<span class="nog">Niet bij jou</span>') + '</div>';
+    return '<div class="badges">' + (b.length ? b.join('') : '<span class="nog">' + (o.asked ? 'Klaargezet' : 'Niet bij jou') + '</span>') + '</div>';
   }
   function poster(o, kind) {
     return tap(h('button', { class: 'poster' }, '<div class="th" style="' + bg(o.poster) + '">' + badges(o) + '</div><div class="t1">' + esc(o.title) + '</div><div class="t2">' + esc([o.year, rating(o)].filter(Boolean).join(' · ')) + '</div>'),
@@ -255,7 +255,7 @@
     var kind = a.kind || S.libKind || 'movie'; S.libKind = kind;
     var el = h('div', { class: 'screen' }); el.appendChild(top('Bibliotheek'));
     var chips = h('div', { class: 'chips' });
-    [['movie', 'Films'], ['series', 'Series'], ['list', 'Mijn lijst']].forEach(function (k) {
+    [['movie', 'Films'], ['series', 'Series'], ['list', 'Mijn lijst'], ['requests', 'Klaargezet']].forEach(function (k) {
       chips.appendChild(tap(h('button', { class: 'chip' + (k[0] === kind ? ' on' : '') }, k[1]), function () { go('lib', { kind: k[0] }, true); }));
     });
     el.appendChild(chips);
@@ -270,6 +270,7 @@
       }).catch(function (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
       return el;
     }
+    if (kind === 'requests') { requests(body); return el; }
     var again = function () { go('lib', { kind: kind }, true); };
     Promise.all([get('/api/continue?profile=' + S.profile).catch(function () { return []; }), get('/api/catalog/' + kind + '/overview?profile=' + S.profile)]).then(function (r) {
       var o = r[1]; body.innerHTML = '';
@@ -285,6 +286,24 @@
     }).catch(function (e) { body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; });
     return el;
   };
+  // Klaargezet: wat er onderweg is naar Plex en wat er net binnen is. Zolang het in beeld is elke 15 s bijgewerkt.
+  function requests(body) {
+    get('/api/requests?profile=' + S.profile).then(function (r) {
+      body.innerHTML = r.list.length ? '' : '<div class="empty">Er staat niets klaar. Zoek een film of serie die je nog niet hebt en kies Klaarzetten.</div>';
+      r.list.forEach(function (x) {
+        body.appendChild(tap(h('button', { class: 'kzr' }, '<div class="th" style="' + bg(x.poster) + '"></div><div class="tx"><b>' + esc(x.title) + '</b><span>' + esc([x.year, x.who].filter(Boolean).join(' · ')) + '</span><span class="ks">' + esc(x.text) + '</span>' +
+          (x.progress > 0 ? '<div class="bar"><i style="width:' + Math.round(x.progress * 100) + '%"></i></div>' : '') + '</div>'), function () {
+          var open = function () { openTitle(x, x.type === 'tv' ? 'series' : 'movie'); };
+          if (x.code !== 'wacht') return open();
+          var doe = function (wat) { return function () { api('POST', '/api/requests/' + x.id, { profile: S.profile, 'do': wat }).then(function () { requests(body); }, function (e) { toast(e.message, 5000); }); }; }, l = [];
+          if (r.boss) l.push(['Akkoord', doe('akkoord')], ['Afwijzen', doe('nee')]);
+          if (x.profile === S.profile) l.push(['Intrekken', doe('intrekken')]);
+          l.push([x.type === 'tv' ? 'Naar de serie' : 'Naar de film', open]); sheet(x.title, l);
+        }));
+      });
+    }).catch(function (e) { if (!body.querySelector('.kzr')) body.innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; })
+      .then(function () { clearTimeout(body._t); body._t = setTimeout(function () { if (body.isConnected) requests(body); }, 15000); });
+  }
   // Raster: alle titels (of één genre), nieuwste eerst; laadt vanzelf verder als je naar beneden scrolt.
   screens.grid = function (a) {
     var el = h('div', { class: 'screen' }); el.appendChild(backBar('Bibliotheek'));
@@ -317,6 +336,7 @@
         if (input.value.trim() !== q) return; out.innerHTML = '';
         var g = r.guide || {};
         out.appendChild(section('Films en series', (r.titles || []).map(function (o) { return poster(o, o.kind); })));
+        out.appendChild(section('Niet bij jou', (r.more || []).map(function (o) { return poster(o, o.kind); })));
         var hits = function (title, list, kind) {
           if (!list || !list.length) return;
           var s = h('div', { class: 'sec' }, '<h2>' + esc(title) + '</h2>');
@@ -377,6 +397,11 @@
         if (a.vod) bt.appendChild(srcBtn('iptv', 'Afspelen via IPTV', function () { playMovie(Object.assign({}, a.vod, { tmdb: a.vod.tmdb || a.tmdb || 0 })); }, !a.plex));
       }
       if (!a.plex && !a.vod) bt.appendChild(h('div', { class: 'dim' }, 'Nog niet te zien in Sjuul TV.'));
+      // Klaarzetten in Radarr of Sonarr; de knop komt zodra de server weet hoe het ervoor staat.
+      var kzBox = h('div'); bt.appendChild(kzBox);
+      var drukKz = d.tmdb ? K.klaarzetten({ type: a.type, tmdb: d.tmdb, title: d.title || a.title, inPlex: !!a.plex, seasons: d.seasons || [], ended: /ended|canceled/i.test(d.status || '') }, function (label) {
+        kzBox.innerHTML = ''; if (label) kzBox.appendChild(tap(h('button', { class: 'btn' + (a.plex || a.vod ? '' : ' main'), style: 'width:100%' }, esc(label)), function () { drukKz(); }));
+      }, function () { return bt.isConnected; }) : null;
       var two = h('div', { class: 'two' });
       if (!series && src) two.appendChild(tap(h('button', { class: 'btn' }, seen ? '✓ Bekeken' : 'Bekeken'), function () {
         var b = this; seen = !seen; setWatched([{ key: src, kind: 'movie', meta: { title: d.title || a.title, img: d.backdrop || '', tmdb: a.tmdb, type: 'movie' } }], seen).then(function () { b.textContent = seen ? '✓ Bekeken' : 'Bekeken'; });

@@ -154,6 +154,13 @@ export async function search(q) {
   return [...films.list.filter(hit).slice(0, 30).map(o => ({ ...o, kind: 'movie' })), ...series.list.filter(hit).slice(0, 30).map(o => ({ ...o, kind: 'series' }))];
 }
 
+/** Titels die wel bestaan, maar niet in Plex of op IPTV staan. own = wat er al gevonden is. */
+export async function elsewhere(q, own) {
+  const [l, films, series] = await Promise.all([tmdb.searchTitles(q), items('movie'), items('series')]);
+  const naam = o => o.kind + norm(o.title) + '|' + o.year, heb = new Set(own.map(naam));
+  return l.filter(o => !(o.kind === 'series' ? series : films).byTmdb.has(o.tmdb) && !heb.has(naam(o))).slice(0, 20);
+}
+
 /** Nieuw voor jou: nieuw in Plex en IPTV, en wat nu populair is. Wat bij je smaak past bovenaan.
  *  Populaire titels die je niet zelf hebt komen apart (later): die kun je in Thuis niet afspelen. */
 export async function forYou(prefs, taste) {

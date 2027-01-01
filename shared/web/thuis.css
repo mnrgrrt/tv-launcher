@@ -59,6 +59,15 @@ h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; fon
 .hit.focus .tm { color: rgba(14,14,16,.7); }
 .hit.focus .pb { background: rgba(14,14,16,.2); } .hit.focus .pb i { background: var(--bg); }
 .hits { display: flex; flex-direction: column; gap: 8px; }
+/* Klaargezet: poster, titel, wie, en hoe ver het is */
+.hit.kzr { height: 104px; font-size: 24px; }
+.kzr .kzp { width: 56px; height: 84px; flex: none; border-radius: 6px; background: var(--card) center/cover no-repeat; }
+.kzr .kw { width: 170px; flex: none; color: var(--ink-3); }
+.kzr .kst { width: 480px; flex: none; }
+.kzr .ks { display: block; font-size: 21px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kzr .pb { display: block; width: 100%; margin-top: 10px; }
+.kzr .pb.leeg { display: none; }
+.kzr.focus .kw, .kzr.focus .dim { color: rgba(14,14,16,.7); }
 
 /* Kopje linksboven op Live tv, Films, Series en Zoeken (de zijbalk is het menu) */
 .top { position: absolute; top: 0; left: 0; right: 0; height: 110px; padding: 0 80px; display: flex; align-items: center; z-index: 5; pointer-events: none; }

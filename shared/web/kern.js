@@ -205,11 +205,68 @@
     });
     return best;
   }
+  // ---------- klaarzetten (Radarr en Sonarr, via tv-serverr) ----------
+  // o = { type ('movie' of 'tv'), tmdb, title, inPlex, seasons: [{ n, episodes }], ended }.
+  // toon(label) krijgt de tekst voor de knop, of '' als er geen knop hoort. Geeft terug wat er moet gebeuren als je erop drukt.
+  // leeft() zegt of de knop nog in beeld is: zolang er iets onderweg is, kijken we elke 15 s hoe ver het is.
+  function klaarzetten(o, toon, leeft) {
+    var nu = null, t = 0;
+    function zet(r) {
+      nu = r; var s = r && r.state, code = s ? s.code : '';
+      if (!r || !r.can || (o.type === 'movie' && o.inPlex)) toon('');
+      else if (o.type === 'movie' && code === 'binnen') toon('Binnen, staat zo in Plex');
+      else if (s && s.text && code !== 'binnen') toon(s.text);
+      else toon(o.inPlex || code === 'binnen' ? 'Seizoen klaarzetten' : 'Klaarzetten');
+      clearTimeout(t); if (['laadt', 'zoekt', 'hapert'].indexOf(code) >= 0) t = setTimeout(function () { if (leeft()) haal(); }, 15000);
+    }
+    function haal() { return get('/api/requests/title?type=' + o.type + '&tmdb=' + o.tmdb).then(zet, function () { if (!nu) toon(''); }); }
+    function vraag(mode, season) {
+      ui.toast('Even geduld…', 20000);
+      return api('POST', '/api/requests', { profile: S.profile, type: o.type, tmdb: o.tmdb, mode: mode, season: season || 0 }).then(function (r) {
+        zet(r); ui.toast(r.request && r.request.status === 'wacht' ? 'Gevraagd. Dit wacht nog op akkoord.' : o.title + ' wordt klaargezet', 4000);
+      }, function (e) { ui.toast('Klaarzetten lukt niet: ' + e.message, 6000); });
+    }
+    function besluit(wat, klaar) { return api('POST', '/api/requests/' + nu.request.id, { profile: S.profile, 'do': wat }).then(function () { ui.toast(klaar); return haal(); }, function (e) { ui.toast(e.message, 5000); }); }
+    function eenSeizoen() {
+      var st = {}; ((nu.state || {}).seasons || []).forEach(function (s) { st[s.n] = s; });
+      ui.sheet('Welk seizoen?', o.seasons.map(function (s) {
+        var x = st[s.n]; return ['Seizoen ' + s.n + (x && x.text ? ' (' + x.text.toLowerCase() + ')' : ''), function () { if (x && x.code === 'binnen') ui.toast('Seizoen ' + s.n + ' is al binnen'); else vraag('seizoen', s.n); }];
+      }));
+    }
+    haal();
+    return function () {
+      if (!nu || !nu.can) return;
+      var rq = nu.request, items = [], heb = ((nu.state || {}).seasons || []).filter(function (s) { return s.code === 'binnen'; }).length;
+      if (rq && rq.status === 'wacht') {
+        if (me().admin) items.push(['Akkoord', function () { besluit('akkoord', o.title + ' wordt klaargezet'); }], ['Afwijzen', function () { besluit('nee', 'Afgewezen'); }]);
+        if (rq.profile === S.profile) items.push(['Intrekken', function () { besluit('intrekken', 'Ingetrokken'); }]);
+        items.push(['Sluiten', function () {}]);
+        return ui.sheet('Gevraagd door ' + rq.who, items);
+      }
+      if (o.type === 'movie') {
+        if (!nu.state) return vraag('film');
+        if (nu.state.code === 'binnen') return;
+        return ui.sheet(nu.state.text, [['Opnieuw zoeken', function () { vraag('film'); }], ['Sluiten', function () {}]]);
+      }
+      if (heb < o.seasons.length) {
+        if (o.seasons.length === 1) items.push(['Seizoen 1', function () { vraag('stap'); }]);
+        else {
+          if (!rq || rq.mode !== 'stap') items.push([heb ? 'Volgende seizoen, en zo verder' : 'Seizoen voor seizoen', function () { vraag('stap'); }]);
+          items.push(['Eén seizoen', eenSeizoen], [heb ? 'Alle andere seizoenen' : 'Hele serie (' + o.seasons.length + ' seizoenen)', function () { vraag('alles'); }]);
+        }
+      }
+      if (!o.ended && (!rq || rq.mode !== 'nieuw')) items.push(['Alleen nieuwe afleveringen', function () { vraag('nieuw'); }]);
+      if (rq && rq.mode === 'stap') items.push(['Geen volgende seizoenen meer', function () { besluit('stop', 'Er komen geen seizoenen meer bij'); }]);
+      if (!items.length) return ui.toast('Alle seizoenen zijn al binnen');
+      ui.sheet('Klaarzetten', items);
+    };
+  }
+
   // Uit Verder kijken halen (zonder op bekeken te zetten).
   function hideCont(c) { return api('POST', '/api/continue/hide', { profile: S.profile, key: c.key }).then(function () { ui.toast('Weggehaald uit Verder kijken'); }, function (e) { ui.toast(e.message); }); }
 
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
     keep: keep, kept: kept, startInfo: startInfo, mark: mark, gidsKies: gidsKies,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
-    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont };
+    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont, klaarzetten: klaarzetten };
 })();

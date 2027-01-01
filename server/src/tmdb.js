@@ -78,6 +78,15 @@ export async function findAny(name) {
   return h ? { type: h.media_type, id: h.id, genres: genresFromIds(h.genre_ids) } : null;
 }
 
+/** Films en series op naam, met Nederlandse titels: voor "Niet bij jou" bij Zoeken. Een uur bewaard. */
+export function searchTitles(q) {
+  return cached(`tmdb:zoek:${q.toLowerCase()}`, 3600e3, async () => {
+    const r = await tmdb(`/search/multi?query=${enc(q)}&language=nl-NL&include_adult=false`);
+    return (r.results || []).filter(x => (x.media_type === 'movie' || x.media_type === 'tv') && x.poster_path)
+      .map(x => ({ ...catItem(x, x.media_type), kind: x.media_type === 'tv' ? 'series' : 'movie' }));
+  });
+}
+
 /** Waar iemand in speelde of wat iemand maakte: de bekendste titels eerst. Een dag bewaard. */
 export function person(id) {
   return cached(`tmdb:p:${id}`, 24 * 3600e3, async () => {

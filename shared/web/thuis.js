@@ -210,6 +210,7 @@
     series: SVG('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M6 4h12"/>'),
     list: SVG('<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/>'),
     lib: SVG('<path d="M4 4h4v16H4zM10 4h4v16h-4zM16.5 4.5l3.5 1-4 15-3.5-1z"/>'),
+    down: SVG('<path d="M12 4v11M7 10.5l5 5 5-5"/><path d="M4 20h16"/>'),
     apps: SVG('<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'),
     land: SVG('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/>'),
     clips: SVG('<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'),
@@ -233,6 +234,7 @@
     item('series', 'Series', NAVICON.series, function () { if (here === 'series') closeOverlay(); else go('series'); });
     item('lib', 'Bibliotheek', NAVICON.lib, function () { go('grid', { lib: true, kind: 'movie', title: 'Bibliotheek', alles: '1', sort: 'nieuw' }); });
     item('list', 'Mijn lijst', NAVICON.list, function () { go('profile', { tab: 'list' }); });
+    item('requests', 'Klaargezet', NAVICON.down, function () { if (here === 'requests') closeOverlay(); else go('requests'); });
     // Diensten die op dit apparaat staan, met hun logo. OK opent de app.
     var svcBox = h('div', { class: 'svcs vscroll' }); nav.appendChild(svcBox);
     installedServices().then(function (l) {
@@ -308,7 +310,7 @@
   // Waar je het zelf hebt: Plex en/of IPTV. Heb je het niet, dan staat dat op de tegel.
   function srcBadges(o) {
     var b = (o.sources || []).map(function (s) { return '<i class="ic ' + s + '" title="' + (s === 'plex' ? 'Plex' : 'IPTV') + '"></i>'; });
-    if (!b.length) b = ['<span class="nog">Niet bij jou</span>'];
+    if (!b.length) b = ['<span class="nog">' + (o.asked ? 'Klaargezet' : 'Niet bij jou') + '</span>'];
     return '<div class="badges">' + b.join('') + '</div>';
   }
   // Eén titel uit de catalogus (Plex en IPTV samen).
@@ -1027,7 +1029,7 @@
   // titles(d): de titels erin; zijn die hetzelfde, dan blijft alles staan. Anders opnieuw tekenen, behalve als je er net in zit.
   // draw(d) vult de slots; die maken we zelf eerst leeg.
   function quick(key, path, titles, slots, draw, fail) {
-    var sig = function (d) { return titles(d).map(function (o) { return (o.kind || '') + (o.tmdb || o.title); }).join(','); };
+    var sig = function (d) { return titles(d).map(function (o) { return (o.kind || '') + (o.tmdb || o.title) + (o.asked ? '!' : ''); }).join(','); };
     var had = K.kept(key, 6 * 3600e3), paint = function (d) { slots.forEach(function (el) { el.innerHTML = ''; }); draw(d); };
     if (had) paint(had);
     get(path).then(function (d) {
@@ -1373,6 +1375,15 @@
         api('POST', '/api/mylist', { profile: S.profile, key: src || 'tmdb:' + a.type + a.tmdb, meta: { title: d.title || a.title, img: d.poster || '', type: a.type, tmdb: a.tmdb, plex: a.plex || null, vod: a.vod || null, vodKind: a.vodKind || '' } })
           .then(function (r2) { cur.innerHTML = r2.inList ? '✓ Mijn lijst' : '+ Mijn lijst'; toast(r2.inList ? 'Op je lijst gezet' : 'Van je lijst gehaald'); });
       }));
+      // Klaarzetten: naar Radarr of Sonarr sturen. De knop komt zodra de server weet hoe het ervoor staat; heb je de titel nog niet, dan vooraan.
+      var kz = null, drukKz = d.tmdb ? K.klaarzetten({ type: a.type, tmdb: d.tmdb, title: d.title || a.title, inPlex: !!a.plex, seasons: d.seasons || [], ended: /ended|canceled/i.test(d.status || '') }, function (label) {
+        if (!label) { if (kz) { var na = kz.nextSibling, had = cur === kz; kz.remove(); kz = null; if (had && na) focus(na); } return; }
+        if (kz) { kz.querySelector('span').textContent = label; return; }
+        if (!bt.isConnected) return;
+        kz = F(h('button', { class: 'btn' }, NAVICON.down.replace('<svg', '<svg width="28" height="28"') + '<span>' + esc(label) + '</span>'), function () { drukKz(); });
+        var eerst = !canWatch && !overlay && cur === bt.firstChild;
+        bt.insertBefore(kz, canWatch ? bt.querySelector('.btn.ml') : bt.firstChild); if (eerst) focus(kz, true);
+      }, function () { return bt.isConnected; }) : null;
       if (d.trailer) bt.appendChild(F(h('button', { class: 'btn' }, 'Trailer'), function () { if (N) N.openUrl('https://www.youtube.com/watch?v=' + d.trailer); }));
       txt.appendChild(bt);
 
@@ -1452,6 +1463,41 @@
   function langName(c) { try { return new Intl.DisplayNames(['nl'], { type: 'language' }).of(c); } catch (e) { return c; } }
   var EXTRA = { Trailer: 'Trailer', Teaser: 'Teaser', Featurette: 'Achter de schermen', 'Behind the Scenes': 'Achter de schermen', Clip: 'Fragment',
     trailer: 'Trailer', behindTheScenes: 'Achter de schermen', deletedScene: 'Verwijderde scène', featurette: 'Achter de schermen', interview: 'Interview', sceneOrSample: 'Fragment', short: 'Kort', extra: 'Extra' };
+  // Klaargezet: wat er onderweg is naar Plex en wat er net binnen is. OK opent de titel, of geeft de keuzes als er iets op akkoord wacht.
+  screens.requests = function () {
+    var el = h('div', { class: 'screen' });
+    el.appendChild(h('div', { style: 'position:absolute;left:80px;top:46px' }, '<h1 style="font-size:44px">Klaargezet</h1>'));
+    var sc = h('div', { class: 'scroll', style: 'top:140px' }), inner = h('div', { class: 'scroll-inner', style: 'padding:0 80px 60px' }), box = h('div', { class: 'hits' });
+    inner.appendChild(box); sc.appendChild(inner); el.appendChild(sc); box.appendChild(loading());
+    var was = '', t = 0;
+    var balk = function (x) { return '<span class="pb' + (x.progress > 0 ? '"><i style="width:' + Math.round(x.progress * 100) + '%"></i>' : ' leeg">') + '</span>'; };
+    var stand = function (x) { return '<span class="ks">' + esc(x.text) + '</span>' + balk(x); };
+    function laad() {
+      clearTimeout(t);
+      return get('/api/requests?profile=' + S.profile).then(function (r) {
+        // Zelfde lijst: alleen de stand bijwerken, dan blijft de focus staan.
+        var nu = r.list.map(function (x) { return x.id + (x.code === 'wacht' ? 'w' : ''); }).join() + r.boss;
+        if (nu === was) return r.list.forEach(function (x, i) { box.children[i].querySelector('.kst').innerHTML = stand(x); });
+        var i = cur && box.contains(cur) ? [].indexOf.call(box.children, cur) : 0; was = nu; box.innerHTML = '';
+        if (!r.list.length) { box.innerHTML = '<div class="empty" style="padding:0">Er staat niets klaar. Zoek een film of serie die je nog niet hebt en kies Klaarzetten.</div>'; return; }
+        r.list.forEach(function (x) {
+          box.appendChild(F(h('button', { class: 'hit kzr' }, '<i class="kzp" style="' + bg(x.poster) + '"></i><span class="ti">' + esc(x.title) + ' <span class="dim">' + esc(x.year || '') + '</span></span><span class="kw">' + esc(x.who) + '</span><span class="kst">' + stand(x) + '</span>'),
+            function () { kies(x, r.boss); }));
+        });
+        if (!overlay) focus(box.children[Math.min(Math.max(i, 0), box.children.length - 1)]);
+      }).catch(function (e) { if (!was) box.innerHTML = '<div class="empty" style="padding:0">' + esc(e.message) + '</div>'; })
+        .then(function () { t = setTimeout(function () { if (el.isConnected) laad(); }, 15000); });
+    }
+    function kies(x, baas) {
+      var open = function () { openTitle({ tmdb: x.tmdb, title: x.title, plex: x.plex, vod: x.vod }, x.type === 'tv' ? 'series' : 'movie'); };
+      if (x.code !== 'wacht') return open();
+      var doe = function (wat) { return function () { api('POST', '/api/requests/' + x.id, { profile: S.profile, 'do': wat }).then(laad, function (e) { toast(e.message, 5000); }); }; }, l = [];
+      if (baas) l.push(['Akkoord', doe('akkoord')], ['Afwijzen', doe('nee')]);
+      if (x.profile === S.profile) l.push(['Intrekken', doe('intrekken')]);
+      l.push([x.type === 'tv' ? 'Naar de serie' : 'Naar de film', open]); menu(x.title, l);
+    }
+    laad(); return el;
+  };
   // Iemand uit de cast: waar die verder in speelde. Wat we zelf hebben krijgt een label.
   screens.person = function (a) {
     var el = h('div', { class: 'screen' });
@@ -1496,7 +1542,7 @@
   // ---------- zoeken ----------
   // Zoeken: links typen of inspreken, met daaronder onderwerpen en wat je eerder zocht. Rechts één lijst met filters.
   // YouTube live en straks staan gewoon tussen de resultaten. Gewone YouTube-video's alleen onder hun eigen filter.
-  var FILTERS = [['alles', 'Alles'], ['live', 'Nu live'], ['later', 'Straks'], ['past', 'Terugkijken'], ['channels', 'Zenders'], ['titles', 'Films en series'], ['youtube', 'YouTube live'], ['ytvideos', "YouTube video's"]];
+  var FILTERS = [['alles', 'Alles'], ['live', 'Nu live'], ['later', 'Straks'], ['past', 'Terugkijken'], ['channels', 'Zenders'], ['titles', 'Films en series'], ['more', 'Niet bij jou'], ['youtube', 'YouTube live'], ['ytvideos', "YouTube video's"]];
   var TOPICS = ['wielrennen', 'voetbal', 'formule 1', 'darts', 'tennis'];
   // a.only = 'movie' of 'series': alleen zoeken in je eigen films of series (vanuit Films of Series).
   screens.search = function (a) {
@@ -1552,9 +1598,9 @@
       pills.innerHTML = ''; inner.innerHTML = ''; inner.dataset.y = 0; inner.style.transform = '';
       var r = st.r; if (!r) return;
       var g = r.guide || {}, yt = r.youtube || {};
-      var lists = { live: g.live || [], later: g.later || [], past: g.past || [], channels: g.channels || [], titles: r.titles || [], youtube: (yt.live || []).concat(yt.upcoming || []), ytvideos: yt.videos || [] };
+      var lists = { live: g.live || [], later: g.later || [], past: g.past || [], channels: g.channels || [], titles: r.titles || [], more: r.more || [], youtube: (yt.live || []).concat(yt.upcoming || []), ytvideos: yt.videos || [] };
       if (only) {   // alleen titels van deze soort, als raster
-        var mine = lists.titles.filter(function (t) { return t.kind === only; });
+        var mine = lists.titles.concat(lists.more).filter(function (t) { return t.kind === only; });
         if (!mine.length) { inner.innerHTML = '<div class="empty" style="padding:0">Geen ' + (only === 'movie' ? 'films' : 'series') + ' gevonden voor "' + esc(st.q.trim()) + '"</div>'; return; }
         var grd = h('div', { class: 'grid', style: 'padding:4px 0' });
         mine.forEach(function (t) { var e = titleTile(t, t.kind), ok = e._ok; e._ok = function () { remember(); ok(); }; grd.appendChild(e); });
@@ -1578,11 +1624,13 @@
         list.slice(0, all ? k[1] : 200).forEach(function (x) { box.appendChild(k[0] === 'youtube' || k[0] === 'ytvideos' ? ytRow(x) : hitRow(x, k[0])); });
       });
       if (box.children.length) inner.appendChild(box);
-      if (lists.titles.length && (all || st.filter === 'titles')) {
-        var tiles = lists.titles.map(function (t) { var e = titleTile(t, t.kind), ok = e._ok; e._ok = function () { remember(); ok(); }; return e; });
-        if (all) { var sec = rowSection('Films en series', tiles); sec.querySelector('h2').style.paddingLeft = '0'; sec.querySelector('.row').style.padding = '0'; inner.appendChild(sec); }
+      // Eerst wat je hebt, daarna wat wel bestaat maar niet bij jou staat (dat kun je klaarzetten).
+      [['titles', 'Films en series'], ['more', 'Niet bij jou']].forEach(function (k) {
+        if (!lists[k[0]].length || !(all || st.filter === k[0])) return;
+        var tiles = lists[k[0]].map(function (t) { var e = titleTile(t, t.kind), ok = e._ok; e._ok = function () { remember(); ok(); }; return e; });
+        if (all) { var sec = rowSection(k[1], tiles); sec.querySelector('h2').style.paddingLeft = '0'; sec.querySelector('.row').style.padding = '0'; inner.appendChild(sec); }
         else { var gr = h('div', { class: 'grid', style: 'padding:4px 0' }); tiles.forEach(function (t) { gr.appendChild(t); }); inner.appendChild(gr); }
-      }
+      });
     }
     // Lengte als 1:02:03 of 4:05.
     function dur(s) { var hh = Math.floor(s / 3600), mm = Math.floor(s % 3600 / 60), ss = s % 60; return (hh ? hh + ':' + (mm < 10 ? '0' : '') : '') + mm + ':' + (ss < 10 ? '0' : '') + ss; }
