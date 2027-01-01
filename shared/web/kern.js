@@ -262,11 +262,67 @@
     };
   }
 
+  // ---------- MTV: clips van YouTube per kanaal (tv, telefoon en webversie) ----------
+  // De schermen staan in thuis.js (screens.clips) en telefoon.js (screens.mtv); de speler zelf is clips.html, in een venster.
+  // Adres van die speler. web = het webadres met een naam (van tv-serverr): op een kaal IP-adres weigert YouTube veel clips (fout 150).
+  // Android en de schermen uit het pakket van de Samsung hebben zelf geen echt webadres; dan de gewone plek op tv-serverr.
+  function clipsAdres(web) {
+    var u = new URL('clips.html', document.baseURI), echt = /^https?:$/.test(u.protocol);
+    if (web) return web + (echt && u.hostname !== 'appassets.androidplatform.net' ? u.pathname : '/app/clips.html');
+    return echt ? u.href : BASE + '/app/clips.html';
+  }
+  // "Artiest - Nummer (Official Video)" wordt { w: artiest, t: nummer }.
+  function clipNaam(titel, kanaal) {
+    var kaal = function (x) { return x.replace(/^["'\u201c\u2018]+|["'\u201d\u2019]+$/g, '').trim(); };
+    var s = titel.replace(/\s*[([][^)\]]*\b(official|officiel|video|videoclip|audio|lyrics?|remaster(ed)?|hd|hq|4k|uhd|\d{3,4}p|mtv|vevo|clip|promo|upgrade)\b[^)\]]*[)\]]/gi, '')
+      .replace(/\s*[|/~]*\s*\b(official (music |hd |4k )*video|music video|hd|hq|4k)\s*$/i, '').replace(/\s+/g, ' ').trim() || titel;
+    var m = s.match(/^(.{1,80}?)\s+[-\u2013\u2014|]+\s+(.+)$/) || s.match(/^([^:]{1,60}):\s+(.+)$/) || s.match(/^(.{1,60}?)\s+["\u201c](.+?)["\u201d]/);
+    if (m) return { w: kaal(m[1]), t: kaal(m[2]) };
+    var eigen = /(VEVO| - Topic)$/i;   // dit YouTube-kanaal is van de artiest zelf
+    return { w: eigen.test(kanaal) ? kanaal.replace(eigen, '').replace(/([a-z])([A-Z])/g, '$1 $2').trim() : '', t: kaal(s) };
+  }
+  // Vaste kanalen uit clips.json, met de eigen kanalen van de beheerpagina ervoor (of erbij, als de kolom al bestaat).
+  function clipsLaad() {
+    return Promise.all([fetch('clips.json').then(function (r) { return r.json(); }), get('/api/clips/channels').catch(function () { return []; })]).then(function (r) {
+      var j = r[0], extra = [];
+      r[1].forEach(function (k) {
+        var zelfde = function (g) { return g.naam === k.group; }, g = j.groepen.filter(zelfde)[0] || extra.filter(zelfde)[0];
+        if (!g) extra.push(g = { naam: k.group, kanalen: [] });
+        g.kanalen.push([k.name, k.slug]); if (k.fixed) j.opVolgorde.push(k.slug);
+      });
+      j.groepen = extra.concat(j.groepen); j.alle = []; j.namen = {};
+      j.groepen.forEach(function (g) { j.alle = j.alle.concat(g.kanalen); });
+      return j;
+    });
+  }
+  // De clips van een kanaal: [{ id, w: artiest, t: nummer, s: seconden }]. De namen komen van tv-serverr (/api/clips/names),
+  // bij vaste lijsten (concerten, 2 Meter Sessies) staan ze in clips.json. k = [naam, slug].
+  function clipsVan(doos, k) {
+    if (doos.eigen[k[1]]) return Promise.resolve(doos.eigen[k[1]].map(function (x) { return { id: x[0], w: x[1], t: [x[3], x[2]].filter(Boolean).join(', '), s: 0 }; }));
+    if (doos.namen[k[1]]) return Promise.resolve(doos.namen[k[1]]);
+    return get('/api/clips/names?slug=' + encodeURIComponent(k[1])).then(function (r) {
+      return (doos.namen[k[1]] = r.clips.map(function (x) { var n = clipNaam(x[1], x[2] || ''); return { id: x[0], w: n.w || n.t, t: n.w ? n.t : '', s: x[3] }; }));
+    });
+  }
+  function clipBekend(doos, k, id) {
+    var e = (doos.eigen[k[1]] || []).filter(function (x) { return x[0] === id; })[0];
+    if (e) return { w: e[1], t: e[3] || k[0], j: e[2] };
+    var n = (doos.namen[k[1]] || []).filter(function (x) { return x.id === id; })[0];
+    return n ? { w: n.w, t: n.t } : null;
+  }
+  // Op artiest, geeft [{ x: clip, k: sorteernaam }]. Kanalen die op volgorde spelen (Live Aid) houden hun volgorde.
+  function clipsSorteer(doos, k, l) {
+    var kaal = function (x) { return x.w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/^(the|de|het) /, '').replace(/^[^a-z0-9]+/, ''); };
+    l = l.map(function (x) { return { x: x, k: kaal(x) }; });
+    return doos.opVolgorde.indexOf(k[1]) >= 0 ? l : l.sort(function (a, b) { return a.k < b.k ? -1 : a.k > b.k ? 1 : a.x.t < b.x.t ? -1 : 1; });
+  }
+  var clips = { adres: clipsAdres, naam: clipNaam, laad: clipsLaad, van: clipsVan, bekend: clipBekend, sorteer: clipsSorteer };
+
   // Uit Verder kijken halen (zonder op bekeken te zetten).
   function hideCont(c) { return api('POST', '/api/continue/hide', { profile: S.profile, key: c.key }).then(function () { ui.toast('Weggehaald uit Verder kijken'); }, function (e) { ui.toast(e.message); }); }
 
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
     keep: keep, kept: kept, startInfo: startInfo, mark: mark, gidsKies: gidsKies,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
-    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont, klaarzetten: klaarzetten };
+    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont, klaarzetten: klaarzetten, clips: clips };
 })();

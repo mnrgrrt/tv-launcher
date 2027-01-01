@@ -33,6 +33,8 @@ private val PLAYER_KEYS = mapOf(
 class MainActivity : Activity() {
     private lateinit var web: WebView
     private lateinit var motor: Motor
+    private var groot: android.view.View? = null   // beeld op volledig scherm
+    private var grootWeg: android.webkit.WebChromeClient.CustomViewCallback? = null
     private var inputWatch: android.media.tv.TvInputManager.TvInputCallback? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -96,6 +98,14 @@ class MainActivity : Activity() {
         }
         // Fouten in de pagina naar het logboek van Android (tag ThuisWeb), zodat we ze op de tv kunnen terugvinden.
         web.webChromeClient = object : android.webkit.WebChromeClient() {
+            // Knop Volledig scherm van YouTube (MTV op de telefoon): het beeld liggend over alles heen.
+            override fun onShowCustomView(view: android.view.View, callback: CustomViewCallback) {
+                if (groot != null) { callback.onCustomViewHidden(); return }
+                groot = view; grootWeg = callback
+                (web.parent as android.view.ViewGroup).addView(view, android.view.ViewGroup.LayoutParams(-1, -1))
+                playing(true)
+            }
+            override fun onHideCustomView() = kleiner()
             override fun onConsoleMessage(m: android.webkit.ConsoleMessage): Boolean {
                 if (m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == android.webkit.ConsoleMessage.MessageLevel.WARNING)
                     android.util.Log.w("ThuisWeb", "${m.message()} (${m.sourceId()?.substringAfterLast('/')}:${m.lineNumber()})")
@@ -117,6 +127,14 @@ class MainActivity : Activity() {
         web.requestFocus()
     }
 
+    /** Volledig scherm weer uit (knop van YouTube, of Terug). */
+    private fun kleiner() {
+        val v = groot ?: return; val cb = grootWeg
+        groot = null; grootWeg = null
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        cb?.onCustomViewHidden(); playing(false)
+    }
+
     /** De speler gaat open of dicht. Telefoon: tijdens het kijken liggend en schermvullend, daarna weer zoals het was. */
     fun playing(on: Boolean) {
         if (!BuildConfig.TELEFOON) return
@@ -132,7 +150,7 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun hideSystemUi() {
         // Op de telefoon blijven de klok en de knoppen van Android gewoon zichtbaar, behalve tijdens het kijken.
-        if (BuildConfig.TELEFOON && !(::motor.isInitialized && motor.active)) {
+        if (BuildConfig.TELEFOON && groot == null && !(::motor.isInitialized && motor.active)) {
             window.decorView.systemUiVisibility = 0
             window.statusBarColor = Color.BLACK; window.navigationBarColor = Color.BLACK; return
         }
@@ -189,6 +207,7 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // Als startscherm sluiten we nooit af met Terug: de pagina beslist wat Terug doet.
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (groot != null) { if (event.action == KeyEvent.ACTION_UP) kleiner(); return true }
             if (event.action == KeyEvent.ACTION_UP) {
                 web.evaluateJavascript("window.__back && window.__back()", null)
             }

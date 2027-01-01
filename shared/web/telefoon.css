@@ -129,6 +129,27 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
 .kzr .bar { height: 3px; border-radius: 2px; margin-top: 6px; background: rgba(255,255,255,.2); }
 .kzr .bar i { display: block; height: 100%; border-radius: 2px; background: #fff; }
 
+/* MTV: kanalen, en per kanaal het beeld met de clips eronder */
+.mk { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 15px 18px; font-size: 16px; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,.06); }
+.mk svg { width: 20px; height: 20px; color: var(--ink-3); flex: none; }
+.mk:active, .cl:active { background: rgba(255,255,255,.05); }
+.mtv-l { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-bottom: 8px; }
+.mtv-v { position: relative; aspect-ratio: 16/9; background: #000; overflow: hidden; }
+.mtv-v iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+.mtv-s { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #000; font-size: 16px; font-weight: 650; }
+.mtv-s svg { width: 54px; height: 54px; fill: #fff; }
+.mtv-o { padding: 10px 18px 0; }
+.mtv-t b { display: block; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtv-t span { display: block; font-size: 14px; color: var(--ink-2); min-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mtv-o .two { display: flex; gap: 8px; margin-top: 8px; }
+.mtv-o .two .btn { flex: 1; padding: 9px 12px; font-size: 14px; }
+.mtv-o > .btn { width: 100%; margin-top: 8px; padding: 9px 12px; font-size: 14px; }
+.mtv-s[hidden], .mtv-o [hidden], .mtv-r [hidden] { display: none; }
+.cl { display: block; width: 100%; padding: 10px 18px; }
+.cl b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl span { display: block; font-size: 13px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cl.on { background: var(--card2); }
+
 /* Zoeken */
 .search { padding: 4px 18px 10px; }
 .search input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 0; background: var(--card); color: var(--ink); font-size: 16px; outline: none; }
@@ -190,4 +211,15 @@ h1, h2, h3 { margin: 0; letter-spacing: -.02em; }
   #tabs { justify-content: center; gap: 48px; }
   #tabs button { flex: none; width: 96px; }
   #toast { left: calc(50% - 240px); right: auto; width: 480px; }
+  .mks { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; padding: 4px 32px; }
+  .mk { border: 0; border-radius: 12px; background: var(--card); }
+  .mtv-o { padding: 12px 32px 0; } .cl { padding: 10px 32px; }
+}
+/* Liggende tablet en browser: beeld links, clips rechts */
+@media (min-width: 900px) {
+  .mtvk { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); column-gap: 8px; padding: 0 24px; align-items: start; }
+  .mtvk > .top { grid-column: 1 / -1; padding-left: 8px; }
+  .mtv-l { top: 16px; } .mtv-v { border-radius: 14px; } .mtv-o { padding: 12px 8px 0; }
+  .mtv-o .two { max-width: 360px; } .mtv-o > .btn { max-width: 360px; }
+  .mtv-r .search { padding: 0 12px 8px; } .cl { padding: 10px 14px; border-radius: 10px; }
 }

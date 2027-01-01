@@ -9,14 +9,16 @@
 <body>
 <div id="v"></div>
 <script>
-// De speler van MTV: speelt clips van YouTube, meer niet. Knoppen, kanalen en titels staan in thuis.js (screens.clips).
+// De speler van MTV: speelt clips van YouTube, meer niet. Knoppen, kanalen en titels staan in thuis.js (screens.clips)
+// en telefoon.js (screens.mtvk).
 // Een aparte pagina, omdat YouTube wil weten welke website hem opent (anders fout 153). Op de Samsung staan de schermen
 // op de tv zelf, zonder webadres. Deze pagina komt daar van tv-serverr en heeft dus wel een adres.
-// Erin:  { doe: 'kanaal', slug, lijst, eigen, vast, kies } | volgende | vorige | pauze | stop | { doe: 'spoel', naar }
-// Eruit: { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
+// Erin:  { doe: 'kanaal', slug, lijst, eigen, vast, kies, tik } | volgende | vorige | pauze | stop | { doe: 'spoel', naar }
+// tik: telefoon, tablet of browser. Dan de knoppen van YouTube zelf, want je kunt het beeld aanraken.
+// Eruit: { clips: 'tik' } (wacht op een tik op het beeld) | { clips: 'klaar' } | clip (id, titel, kanaal) | plaat (id, jaar, album) | stand (speelt) | tijd (t, d: elke seconde) | bijna (id) | fout (tekst, code, id)
 (function () {
   'use strict';
-  var gekozen = '', tekstUit = '', ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0;
+  var gekozen = '', tekstUit = '', ouder = window.parent, LIJST = {}, rij = [], i = -1, beurt = 0, nu = '', yt = null, klaar = false, draait = false, ooit = false, mis = 0, gemeld = '', wacht = 0, bijna = '', ids = [], schud = true, lijstT = 0, tik = false;
   if (ouder === window) return;   // los geopend: niets te doen
   function meld(o) { ouder.postMessage(o, '*'); }
   function lees(k) { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } }
@@ -58,6 +60,7 @@
   function plek(id) { var v = lees('clips-verder')[id]; return v ? Math.max(0, v.t - 5) : 0; }
 
   function kanaal(o) {
+    tik = !!o.tik;
     var mijn = ++beurt; mis = 0; clearTimeout(wacht); nu = ''; if (klaar) yt.stopVideo();
     var lijst = o.eigen ? Promise.resolve(o.eigen) : haalLijst(o.lijst).then(function (j) { return Array.isArray(j[o.slug]) ? j[o.slug] : []; }, function () { throw new Error('De lijst met clips is nu niet op te halen.'); });
     Promise.all([lijst, haalYt().catch(function () { throw new Error('YouTube is nu niet te bereiken.'); })]).then(function (r) {
@@ -65,7 +68,9 @@
       ids = r[0].filter(function (x) { return /^[\w-]{11}$/.test(x); });
       if (!ids.length) throw new Error('Dit kanaal heeft nu geen clips.');
       schud = !o.vast; rij = schud ? husselen(ids) : ids.slice(); i = -1;
-      if (o.kies && ids.indexOf(o.kies) >= 0) { rij = rij.filter(function (x) { return x !== o.kies; }); rij.unshift(o.kies); gekozen = o.kies; } else gekozen = '';
+      gekozen = ids.indexOf(o.kies) >= 0 ? o.kies : '';
+      if (gekozen && !schud) i = rij.indexOf(gekozen) - 1;   // op volgorde: vanaf hier verder, dus na deel 5 komt deel 6
+      else if (gekozen) { rij = rij.filter(function (x) { return x !== gekozen; }); rij.unshift(gekozen); }
       stap(1);
     }).catch(function (e) { if (mijn === beurt) meld({ clips: 'fout', tekst: e.message }); });
   }
@@ -83,11 +88,14 @@
     else if (!yt) {
       // Zonder cookies van YouTube: wat hier speelt telt niet mee voor aanbevelingen.
       yt = new YT.Player('v', { host: 'https://www.youtube-nocookie.com', videoId: id, width: '100%', height: '100%',
-        playerVars: { autoplay: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, iv_load_policy: 3, playsinline: 1, start: plek(id), origin: location.origin },
+        playerVars: { autoplay: 1, controls: tik ? 1 : 0, disablekb: tik ? 0 : 1, fs: tik ? 1 : 0, rel: 0, iv_load_policy: 3, playsinline: 1, start: plek(id), origin: location.origin },
         events: { onReady: function () { klaar = true; if (nu !== id) yt.loadVideoById({ videoId: nu, startSeconds: plek(nu) }); else yt.playVideo(); },
           onStateChange: function (e) { staat(e.data); }, onError: function (e) { fout(e.data); }, onApiChange: geenTekst } });
     }
-    clearTimeout(wacht); wacht = setTimeout(function () { if (!draait) fout('start niet'); }, 30000);
+    clearTimeout(wacht);
+    // iPad en iPhone starten geluid pas na een tik op het beeld zelf. Dat is geen fout: zeggen en wachten.
+    if (tik) wacht = setTimeout(function () { if (!draait && klaar && [-1, 2, 5].indexOf(yt.getPlayerState()) >= 0) meld({ clips: 'tik' }); }, 4000);
+    else wacht = setTimeout(function () { if (!draait) fout('start niet'); }, 30000);
   }
   // Clip weg of niet toegestaan buiten YouTube: door naar de volgende. Acht op rij, of 153 (YouTube weigert ons): stoppen en melden.
   // Ook meteen stoppen als er nog nooit iets gespeeld heeft en de eerste clip niet op gang komt: dan ligt het aan deze browser.
@@ -117,7 +125,7 @@
 
   // Geluid hoort altijd vol aan te staan (de tv regelt het volume). Staat de speler toch op stil of zachter, dan zetten we het terug.
   function geluid() { try { if (yt.isMuted() || yt.getVolume() < 100) { yt.unMute(); yt.setVolume(100); } } catch (e) {} }
-  setInterval(function () { if (klaar && draait) { geluid(); meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0 }); } }, 1000);
+  setInterval(function () { if (klaar && draait) { if (!tik) geluid(); meld({ clips: 'tijd', id: nu, t: yt.getCurrentTime() || 0, d: yt.getDuration() || 0 }); } }, 1000);
 
   window.addEventListener('message', function (e) {
     if (e.source !== ouder || !e.data) return;
