@@ -28,7 +28,7 @@ async function probe(url, headers) {
 function probeOnce(url, headers) {
   return new Promise((resolve, reject) => {
     execFile('ffprobe', ['-v', 'error', '-analyzeduration', '3000000', '-probesize', '3000000', ...hdrArgs(headers),
-      '-show_entries', 'stream=codec_type,codec_name,channels:stream_tags=language,title:format=duration,format_name', '-of', 'json', url], { timeout: 20e3 }, (e, out) => {
+      '-show_entries', 'stream=index,codec_type,codec_name,channels:stream_tags=language,title:format=duration,start_time,format_name', '-of', 'json', url], { timeout: 20e3 }, (e, out) => {
       if (e) return reject(Object.assign(new Error('Bron niet te openen'), { status: 502 }));
       try { resolve(JSON.parse(out)); } catch { reject(new Error('Bron onleesbaar')); }
     });
@@ -78,19 +78,38 @@ async function probeCached(url, headers) {
 }
 export const tracks = async (url, headers) => trackList(await probeCached(url, headers));
 
-/** Eén tekstondertitel uit het bestand als srt. Bewaard, want het hele bestand doorlezen kost even. */
-/** Een stuk van een tekstondertitel uit het bestand (vanaf `start` s, `len` s lang), met de echte tijden.
- *  Om andere ondertitels gelijk te zetten: zo hoeft niet het hele bestand gelezen te worden. */
-export function subPart(url, headers, i, start, len) {
-  return new Promise(resolve => {
-    // -ss en -t vóór -i (alleen dit stuk lezen); -copyts houdt de echte tijden in de film aan.
-    execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', ...(start > 0 ? ['-ss', String(start)] : []), '-t', String(len), ...hdrArgs(headers), '-i', url,
-      '-copyts', '-map', '0:s:' + (+i), '-f', 'srt', 'pipe:1'], { timeout: 60e3, maxBuffer: 8e6 }, (e, out) => resolve(e ? '' : String(out)));
-  });
+/**
+ * Wanneer er zinnen in beeld komen volgens de ondertitels in het bestand zelf: per spoor de begintijden in seconden.
+ * Maatstaf voor het gelijkzetten van andere ondertitels (subsync.js). Alle sporen in één keer, uit twee stukken van 2,5 minuut
+ * (op 15% en 70%); een kort bestand helemaal. Ook plaatjes-ondertitels (PGS, dvd) tellen mee: die hebben ook tijden.
+ * Met ffprobe en zonder spoorkeuze, want dan stopt het lezen op tijd: het beeld zegt waar we zijn. Met ffmpeg (-t) las hij door
+ * tot het eind van het bestand; bij een grote download liep dat vast en bleef de ondertitel ongelijk (Dexter, 31 dec).
+ */
+const maat = new Map();
+export function subTimes(url, headers) {
+  if (!maat.has(url)) {
+    const p = leesTimes(url, headers); maat.set(url, p);
+    p.then(r => { if (!r.length) maat.delete(url); }, () => maat.delete(url));
+    if (maat.size > 30) maat.delete(maat.keys().next().value);
+  }
+  return maat.get(url);
 }
-/** Sporen (geluid, ondertitels) en lengte, voor het gelijkzetten van ondertitels. */
-export async function mediaInfo(url, headers) { const info = await probeCached(url, headers); return { ...trackList(info), dur: +(info.format || {}).duration || 0 }; }
-
+async function leesTimes(url, headers) {
+  const info = await probeCached(url, headers), dur = +(info.format || {}).duration || 0, st = +(info.format || {}).start_time || 0;
+  const subs = (info.streams || []).filter(s => s.codec_type === 'subtitle'), per = new Map(subs.map(s => [s.index, []]));
+  if (!subs.length) return [];
+  const stuk = range => new Promise(resolve => {
+    execFile('ffprobe', ['-v', 'error', ...hdrArgs(headers), ...(range ? ['-read_intervals', range] : []), '-show_entries', 'packet=stream_index,pts_time,size', '-of', 'csv=p=0', url],
+      { timeout: 45e3, maxBuffer: 32e6 }, (e, out) => resolve(String(out || '')));   // te langzaam: dan met wat er al binnen is
+  });
+  for (const t of await Promise.all(dur > 1200 ? [0.15, 0.7].map(x => stuk(Math.round(dur * x) + '%+150')) : [stuk('')])) for (const l of t.split('\n')) {
+    const [i, pts, size] = l.split(','), r = per.get(+i);
+    // Plaatjes: een heel klein pakketje haalt de zin juist weg.
+    if (r && Number.isFinite(parseFloat(pts)) && (TEXT.includes(subs.find(s => s.index === +i).codec_name) || +size > 200)) r.push(+pts - st);
+  }
+  return [...per.values()].filter(r => r.length >= 8).map(r => r.sort((a, b) => a - b));
+}
+/** Eén tekstondertitel uit het bestand als srt. Bewaard, want het hele bestand doorlezen kost even. */
 export function subText(url, headers, i) {
   const f = path.join(ROOT, 'sub-' + crypto.createHash('sha1').update(url).digest('hex').slice(0, 16) + '-' + (+i) + '.srt');
   if (fs.existsSync(f)) return Promise.resolve(fs.readFileSync(f, 'utf8'));
@@ -102,8 +121,15 @@ export function subText(url, headers, i) {
   });
 }
 
+const TALEN = [['nl', 'nld', 'dut'], ['en', 'eng']];
+function kiesGeluid(auds) {
+  const taal = s => String((s.tags || {}).language || '').toLowerCase().split('-')[0], extra = s => /comment|commentaar|descri|audiodes/i.test((s.tags || {}).title || '');   // regisseur of blindentolk
+  for (const t of TALEN) { const i = auds.findIndex(s => t.includes(taal(s)) && !extra(s)); if (i >= 0) return i; }
+  return 0;
+}
+
 /** Start omzetten. live: lopende zender (korte lijst die doorschuift); anders film of aflevering vanaf `from` seconden.
- *  audio: welk geluidsspoor (0 = eerste). */
+ *  audio: welk geluidsspoor (0 = eerste). Negatief = zelf kiezen: Nederlands, anders Engels, anders het eerste (net als de Android-speler). */
 export async function start({ url, headers, live, from = 0, dev, low, audio = 0, hevc = false, ts = false }) {
   let killed = false;
   for (const [id, s] of sessions) if (s.dev === dev) { kill(id); killed = true; }   // per apparaat één tegelijk
@@ -111,7 +137,7 @@ export async function start({ url, headers, live, from = 0, dev, low, audio = 0,
   // Net een verbinding gestopt (spoelen, ander geluidsspoor)? Even wachten: Dispatcharr kapt anders soms de nieuwe verbinding af.
   if (killed && !live) await new Promise(r => setTimeout(r, 1000));
   const info = live ? await probe(url, headers) : await probeCached(url, headers);
-  const auds = (info.streams || []).filter(s => s.codec_type === 'audio'), ai = Math.min(Math.max(0, +audio || 0), Math.max(0, auds.length - 1));
+  const auds = (info.streams || []).filter(s => s.codec_type === 'audio'), ai = +audio < 0 ? kiesGeluid(auds) : Math.min(+audio || 0, Math.max(0, auds.length - 1));
   const v = (info.streams || []).find(s => s.codec_type === 'video'), a = auds[ai];
   const dur = live ? 0 : +(info.format || {}).duration || 0;
   const isFile = !live && /matroska|mov|mp4/.test((info.format || {}).format_name || '');

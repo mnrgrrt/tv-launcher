@@ -259,33 +259,24 @@
     var t = cue ? esc(cue.t.replace(/\{\\[^}]*\}/g, '')).replace(/&lt;(\/?[ibu])&gt;/gi, '<$1>').replace(/&lt;\/?[a-z][^]*?&gt;/gi, '') : '';
     subEl.innerHTML = t ? t.split('\n').map(function (l) { return '<span>' + l + '</span>'; }).join('<br>') : '';
   }
-  // Tekst van de server (ondertitels). Via de app of, in de webversie, rechtstreeks met de cookie.
-  function rawText(method, path, body) {
-    if (K.N) return K.native('srv', method, path, body ? JSON.stringify(body) : '');
-    return fetch(path, { method: method, credentials: 'same-origin', headers: { 'X-Thuis': '1', 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { var m = t; try { m = JSON.parse(t).error; } catch (e) {} throw new Error(m); } return t; }); });
-  }
   // Waar ondertitels vandaan kunnen komen: het bestand zelf en Plex (losse bestanden). OpenSubtitles komt erbij in het menu.
-  // Ondertitel uit het bestand. Loopt de film al, dan leest de server hem mee en is hij nog niet compleet (X-Deels: 1):
+  // Ondertitel uit het bestand. Loopt de film al, dan leest de server hem mee en is hij nog niet compleet (deels):
   // dan elke 30 s het volgende stuk ophalen, zolang dezelfde ondertitel aan staat. De gelijkzet-correctie (subOff) blijft.
   function fileSub(src, i) {
-    if (K.N) return rawText('POST', '/api/media/sub', { src: src, i: i });
-    return fetch('/api/media/sub', { method: 'POST', credentials: 'same-origin', headers: { 'X-Thuis': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ src: src, i: i }) })
-      .then(function (r) { return r.text().then(function (t) {
-        if (!r.ok) { var m = t; try { m = JSON.parse(t).error; } catch (e) {} throw new Error(m); }
-        if (r.headers.get('X-Deels') === '1') {
-          var mine = cur, label;
-          // Nog genoeg ondertitels vooruit (anderhalve minuut): over 30 s aanvullen. Net gespoeld of bijna op: over 5 s.
-          var next = function () { var c = cur && cur.cues, ahead = c && c.length ? c[c.length - 1].s - pos() : 0; return ahead > 90 ? 30e3 : 5e3; };
-          var again = function () {
-            if (!cur || cur !== mine || cur.subLabel !== label) return;
-            fileSub(src, i).then(function (t2) { if (cur === mine && cur.subLabel === label) { cur.cues = parseSrt(t2); subShown = null; } })
-              .catch(function () { setTimeout(again, next()); });   // mislukt (bijvoorbeeld net gespoeld): later opnieuw
-          };
-          setTimeout(function () { label = cur && cur.subLabel; setTimeout(again, next()); }, 0);
-        }
-        return t;
-      }); });
+    return api('POST', '/api/media/sub', { src: src, i: i, json: true }).then(function (r) {
+      if (r.deels) {
+        var mine = cur, label;
+        // Nog genoeg ondertitels vooruit (anderhalve minuut): over 30 s aanvullen. Net gespoeld of bijna op: over 5 s.
+        var next = function () { var c = cur && cur.cues, ahead = c && c.length ? c[c.length - 1].s - pos() : 0; return ahead > 90 ? 30e3 : 5e3; };
+        var again = function () {
+          if (!cur || cur !== mine || cur.subLabel !== label) return;
+          fileSub(src, i).then(function (t2) { if (cur === mine && cur.subLabel === label) { cur.cues = parseSrt(t2); subShown = null; } })
+            .catch(function () { setTimeout(again, next()); });   // mislukt (bijvoorbeeld net gespoeld): later opnieuw
+        };
+        setTimeout(function () { label = cur && cur.subLabel; setTimeout(again, next()); }, 0);
+      }
+      return r.text;
+    });
   }
   function subSources() {
     var it = cur.item, l = [];
@@ -304,7 +295,7 @@
     var stop = function () { if (!waiting) return; waiting = false; clearTimeout(tOut); if (cur === mine) { msgOff(text); if (was) E.play(); } };
     var tWait = setTimeout(function () { if (cur !== mine) return; waiting = true; was = !E.paused(); if (was) E.pause(); msg(text, 0); }, 400);
     var tOut = setTimeout(function () { if (waiting) { stop(); if (cur === mine) msg('Ondertitels duren te lang, de film gaat verder'); } }, 30e3);
-    return src.load().then(function (t) { clearTimeout(tWait); stop(); if (!cur || cur !== mine) return; useSubs(t, src.label); if (!quiet) msg('Ondertitels: ' + src.label); },
+    return src.load().then(function (t) { clearTimeout(tWait); stop(); if (!cur || cur !== mine) return; useSubs(t, src.label); if (!quiet) msg(src.los && src.los() ? 'Deze ondertitel is niet gelijk te zetten. Loopt hij fout, kies dan een andere of Gelijkzetten (timing).' : 'Ondertitels: ' + src.label); },
       function (e) { clearTimeout(tWait); stop(); if (!quiet) msg('Ophalen lukt niet'); throw e; });
   }
   function osSearch() {
@@ -312,7 +303,7 @@
     return get('/api/subs/search?kind=' + encodeURIComponent(it.kind || '') + '&title=' + encodeURIComponent(it.title || '') + '&tmdbId=' + (it.tmdb || 0) + '&season=' + (it.season || 0) + '&episode=' + (it.episode || 0) + (it.url ? '&src=' + encodeURIComponent(it.url) : ''));
   }
   function osSource(r) {
-    return { lang: r.lang, label: 'OpenSubtitles · ' + r.lang + (r.match ? ' · past bij dit bestand' : '') + ' · ' + String(r.release || '').slice(0, 40) + (r.hearing ? ' · SDH' : ''), load: function () { var it = cur && cur.item; return rawText('GET', '/api/subs/file/' + r.fileId + (it && it.url ? '?src=' + encodeURIComponent(it.url) : '')); } };   // met src: de server zet hem gelijk met de ondertitel in het bestand
+    return { lang: r.lang, label: 'OpenSubtitles · ' + r.lang + (r.match ? ' · past bij dit bestand' : '') + ' · ' + String(r.release || '').slice(0, 40) + (r.hearing ? ' · SDH' : ''), load: function () { var it = cur && cur.item; return get('/api/subs/file/' + r.fileId + '?json=1' + (it && it.url ? '&src=' + encodeURIComponent(it.url) : '')).then(function (x) { r.los = !x.gelijk && !r.match; return x.text; }); }, los: function () { return r.los; } };   // met src: de server zet hem gelijk met de ondertitel in het bestand
   }
   // Net als VodActivity: uit, wat er is, gelijkzetten, versies van OpenSubtitles en de weergave.
   function subtitleMenu() {
@@ -336,8 +327,17 @@
     if (a && isNl(a.lang)) return;
     osSearch().then(function (l) {
       if (cur !== mine) return; cur.os = l;
-      var r = l.filter(function (x) { return isNl(x.lang); })[0]; if (!r) return;
-      return loadSub(osSource(r), true).then(function () { if (cur === mine) msg('Nederlandse ondertitels geladen (geel of ondertitelknop = andere kiezen)'); });
+      // De eerste die gelijk loopt met dit bestand; hooguit drie proberen (elke download telt mee bij OpenSubtitles).
+      var nl = l.filter(function (x) { return isNl(x.lang); }).slice(0, 3);
+      var probeer = function (n) {
+        return loadSub(osSource(nl[n]), true).then(function () {
+          if (cur !== mine) return;
+          if (!nl[n].los) return msg('Nederlandse ondertitels geladen (geel of ondertitelknop = andere kiezen)');
+          if (n + 1 < nl.length) return probeer(n + 1);
+          msg('Nederlandse ondertitels geladen, maar niet gelijk te zetten (ondertitelknop = andere kiezen of Gelijkzetten)');
+        });
+      };
+      return nl.length ? probeer(0) : null;
     }).catch(function () {});
   }
   // Gelijkzetten: wacht op de volgende zin en druk op OK (of tik) zodra je hem hoort.
@@ -843,7 +843,7 @@
     // Net als op de JBL: pas verder waar je was na meer dan een minuut.
     var from = (item.offsetMs || 0) > 60e3 ? Math.floor(item.offsetMs / 1000) : 0;
     var tr = api('POST', '/api/media/tracks', { src: item.url }).catch(function () { return { audio: [], subs: [] }; });
-    E.load(item.url, from, false).then(function (d) {
+    E.load(item.url, from, false, -1).then(function (d) {
       if (cur !== mine) return;
       cur.dur = d || 0; msgOff('Laden…'); paint();
       if (from && (!cur.dur || from < cur.dur * 0.95)) msg('Verder vanaf ' + fmt(from) + (item.resumeVia ? ' (gekeken via ' + item.resumeVia + ')' : ''));

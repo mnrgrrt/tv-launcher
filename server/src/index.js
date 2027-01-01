@@ -214,6 +214,7 @@ function srcOf(src) {
   const u = new URL(src, 'http://x'), t = target(u.pathname, u.searchParams); if (!t) throw Object.assign(new Error('Onbekend'), { status: 404 });
   return { ...t, live: u.pathname.startsWith('/stream/live/') };
 }
+const eigenBron = t => !!S('server') && t.url.startsWith(S('server'));   // Dispatcharr: maar één verbinding per film
 on('POST', '/api/hls/start', 'device', async ({ b, dev }) => {
   const t = srcOf(b.src);
   const s = await hls.start({ url: t.url, headers: t.headers, live: t.live, from: +b.from || 0, dev: dev.id, low: !!b.low, audio: +b.audio || 0, hevc: b.hevc === true, ts: b.ts === true });
@@ -227,9 +228,10 @@ on('POST', '/api/media/sub', 'device', async ({ res, b }) => {
   // Net gespoeld: de nieuwe sessie start nog. Even wachten in plaats van het hele bestand apart door te lezen.
   let x = hls.sessionSub(t.url, i);
   for (let n = 0; !x && n < 40; n++) { await new Promise(r => setTimeout(r, 250)); x = hls.sessionSub(t.url, i); }
+  if (b.json) return x ? { text: x.text, deels: !x.done } : eigenBron(t) ? { text: '', deels: true } : { text: await hls.subText(t.url, t.headers, i), deels: false };
   if (x) { res.setHeader('X-Deels', x.done ? '0' : '1'); return send(res, 200, x.text, 'application/x-subrip; charset=utf-8'); }
   // Dispatcharr: nooit een tweede verbinding (die kapt de film af). Leeg antwoord, de speler probeert het later opnieuw.
-  if (S('server') && t.url.startsWith(S('server'))) { res.setHeader('X-Deels', '1'); return send(res, 200, '', 'application/x-subrip; charset=utf-8'); }
+  if (eigenBron(t)) { res.setHeader('X-Deels', '1'); return send(res, 200, '', 'application/x-subrip; charset=utf-8'); }
   send(res, 200, await hls.subText(t.url, t.headers, i), 'application/x-subrip; charset=utf-8');
 });
 on('POST', '/api/hls/stop', 'device', ({ b, dev }) => { hls.stop(String(b.id || ''), dev.id); return { ok: true }; });
@@ -321,36 +323,34 @@ on('GET', '/api/subs/search', 'device', async ({ q }) => {
 // Met src: gelijkzetten met een ondertitel die in het bestand zelf zit (zie subsync.js). Lukt dat niet, dan de ondertitel zoals hij is.
 const synced = new Map();
 on('GET', '/api/subs/file/:id', 'device', async ({ res, p, q }) => {
-  let txt = await subs.download(+p.id), how = 'niet';
+  let txt = await subs.download(+p.id), how = 'niet', gelijk = false;
   if (q.get('src')) {
     try {
       const t = srcOf(q.get('src')), key = p.id + '|' + t.url;
       if (!t.live) {
         if (!synced.has(key)) {
           let done = null, why = '', partial = false;
-          const mi = await hls.mediaInfo(t.url, t.headers), ext = parseSrt(txt);
-          for (const sub of mi.subs.filter(x => x.text && !/forced|geforceerd/i.test(x.title)).slice(0, 2)) {
-            // Twee stukken van 4 minuten, op 15% en 70%: genoeg zinnen voor verschuiving en snelheid, en snel gelezen
-            // (10 minuten uit een groot 4K-bestand kostte een minuut). Korte bestanden: alles.
-            // Loopt de film al (Dispatcharr: maar één verbinding), dan de meegelezen ondertitel als maatstaf, niet nog een verbinding.
-            const live = S('server') && t.url.startsWith(S('server')) ? hls.sessionSub(t.url, sub.i) : null;   // alleen bij Dispatcharr; Plex mag meerdere verbindingen
-            const parts = live ? [live.text] : mi.dur > 1200 ? await Promise.all([0.15, 0.7].map(x => hls.subPart(t.url, t.headers, sub.i, Math.round(mi.dur * x), 240)))
-              : [await hls.subPart(t.url, t.headers, sub.i, 0, Math.ceil(mi.dur) || 1200)];
-            const ref = parts.flatMap(x => parseSrt(x).map(c => c.s)), f = fit(ref, ext.map(c => c.s));
-            if (!f && live && !live.done) { partial = true; continue; }   // nog te weinig binnen: niet onthouden, later opnieuw
-            if (f) { done = { f, txt: Math.abs(f.offset) > 0.05 || f.scale !== 1 ? toSrt(shift(ext, f)) : txt }; break; }
-            why = `spoor ${sub.i}: ${fit.last}`;
-          }
-          if (!mi.subs.some(x => x.text)) why = 'geen tekstondertitel in het bestand';
+          const ext = parseSrt(txt), eigen = eigenBron(t); let refs = [];
+          // Dispatcharr: maar één verbinding per film, dus de meegelezen ondertitels als maatstaf. Anders (Plex): even in het bestand kijken.
+          if (eigen) for (const sub of (await hls.tracks(t.url, t.headers)).subs.filter(x => x.text)) {
+            const x = hls.sessionSub(t.url, sub.i); if (!x) continue;
+            refs.push(parseSrt(x.text).map(c => c.s)); if (!x.done) partial = true;   // nog te weinig binnen: niet onthouden, later opnieuw
+          } else refs = await hls.subTimes(t.url, t.headers);
+          // Het spoor dat het best past wint. Een spoor met alleen vertaalde bordjes, of van de Spaanse nasynchronisatie, past niet.
+          for (const ref of refs) { const f = fit(ref, ext.map(c => c.s)); if (f && (!done || f.hits / f.of > done.f.hits / done.f.of)) done = { f }; else if (!f) why = fit.last; }
+          if (done) done.txt = Math.abs(done.f.offset) > 0.05 || done.f.scale !== 1 ? toSrt(shift(ext, done.f)) : txt;
+          if (!refs.length) why = 'geen bruikbare ondertitel in het bestand';
           if (!partial || done) { synced.set(key, done || { why }); if (synced.size > 100) synced.delete(synced.keys().next().value); }
         }
         const d = synced.get(key);
         if (!d) how = 'nog niet: de film komt nog binnen';
         else if (d.why != null) how = 'niet: ' + d.why;
-        else { txt = d.txt; how = `${d.f.offset >= 0 ? '+' : ''}${d.f.offset.toFixed(2)} s, snelheid ${d.f.scale.toFixed(4)}, ${d.f.hits} van ${d.f.of} zinnen`; }
+        else { txt = d.txt; gelijk = true; how = `${d.f.offset >= 0 ? '+' : ''}${d.f.offset.toFixed(2)} s, snelheid ${d.f.scale.toFixed(4)}, ${d.f.hits} van ${d.f.of} zinnen`; }
       }
     } catch (e) { how = 'niet: ' + e.message; }
   }
+  if (!gelijk && q.get('src')) console.error(`ondertitel ${+p.id} niet gelijkgezet: ${how.replace(/\w+:\/\/\S+/g, 'ADRES')}`);
+  if (q.get('json')) return { text: txt, gelijk };   // de speler zegt erbij of het gelukt is
   res.setHeader('X-Gelijkgezet', encodeURIComponent(how));
   send(res, 200, txt, 'application/x-subrip; charset=utf-8');
 });
