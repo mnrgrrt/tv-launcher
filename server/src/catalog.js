@@ -104,13 +104,14 @@ export function prefsOf(p) {
 
 // ---------- pagina's ----------
 /** Bovenkant van Films of Series: nieuw, genres en collecties (met Binnenkort). */
-export async function overview(kind, prefs) {
+export async function overview(kind, prefs, smaak) {
   const c = await items(kind), list = c.list.filter(o => allowed(o, prefs.skip));
   const own = list.filter(o => o.sources.length);
   const g = {};
   list.filter(o => good(o, prefs.min)).forEach(o => o.genres.forEach(n => { (g[n] = g[n] || []).push(o); }));
   const genres = Object.keys(g).filter(n => g[n].length >= 5)
-    .sort((a, b) => (KIDS.has(a) - KIDS.has(b)) || g[b].length - g[a].length)
+    // Genres waar dit profiel meer van kijkt dan de rest vooraan; daarbinnen de grootste eerst.
+    .sort((a, b) => (KIDS.has(a) - KIDS.has(b)) || Math.round(smaak.genre([b]) * 2) - Math.round(smaak.genre([a]) * 2) || g[b].length - g[a].length)
     .map(n => ({ name: n, count: g[n].length, posters: [...g[n]].sort((a, b) => score(b) - score(a)).filter(o => o.poster).slice(0, 4).map(o => o.poster) }));
   const coll = [], tile = (id, name, l) => l.length && coll.push({ id, name, count: l.length, posters: l.filter(o => o.poster).slice(0, 4).map(o => o.poster) });
   const soon = await upcoming(kind);
@@ -161,21 +162,28 @@ export async function elsewhere(q, own) {
   return l.filter(o => !(o.kind === 'series' ? series : films).byTmdb.has(o.tmdb) && !heb.has(naam(o))).slice(0, 20);
 }
 
-/** Nieuw voor jou: nieuw in Plex en IPTV, en wat nu populair is. Wat bij je smaak past bovenaan.
- *  Populaire titels die je niet zelf hebt komen apart (later): die kun je in Thuis niet afspelen. */
-export async function forYou(prefs, taste) {
+/** Tips voor één profiel (smaak = taste.voor): titels die lijken op wat die persoon keek, en wat nieuw of populair is als het past.
+ *  now = kun je nu kijken. later = heb je niet; die kun je klaarzetten. why = de gekeken titel waar de tip vandaan komt. */
+export async function forYou(prefs, smaak) {
   const out = new Map(), now = Date.now();
-  const put = (o, kind) => { const k = kind + (o.tmdb || norm(o.title)); if (!out.has(k)) out.set(k, { ...o, kind }); };
+  const put = (o, kind, tip) => {
+    const k = kind + (o.tmdb || norm(o.title)), h = out.get(k);
+    if (!h) out.set(k, { o: { ...o, kind }, tip: tip?.s || 0, why: tip?.van || '' });
+  };
   for (const kind of ['movie', 'series']) {
-    const c = await items(kind);
+    const c = await items(kind), type = typeOf(kind);
+    for (const [, t] of smaak.lijkt) if (t.type === type) put(c.byTmdb.get(t.item.tmdb) || t.item, kind, t);
     c.list.filter(o => o.added > now - 45 * 86400e3).slice(0, 60).forEach(o => put(o, kind));
-    for (const t of await tmdb.trending(typeOf(kind)).catch(() => [])) put(c.byTmdb.get(t.tmdb) || t, kind);
+    for (const t of await tmdb.trending(type).catch(() => [])) put(c.byTmdb.get(t.tmdb) || t, kind);
   }
-  const fresh = o => Math.max(0, 1 - (now - (o.added || 0)) / (180 * 86400e3));
-  const l = [...out.values()].filter(o => allowed(o, prefs.skip) && good(o, prefs.min) && o.poster)
-    .map(o => ({ o, s: (taste(o.genres) * 4) + score(o) / 2 + fresh(o) * 2 }))
-    .sort((a, b) => b.s - a.s).map(x => x.o);
-  return { now: l.filter(o => o.sources.length).slice(0, 40), later: l.filter(o => !o.sources.length).slice(0, 20) };
+  const fresh = o => Math.max(0, 1 - (now - (o.added || 0)) / (60 * 86400e3));
+  const gezien = x => x.o.tmdb && smaak.gezien.has(typeOf(x.o.kind) + ':' + x.o.tmdb);
+  const l = [...out.values()].filter(x => x.o.poster && !gezien(x) && allowed(x.o, prefs.skip) && good(x.o, prefs.min))
+    .map(x => ({ ...x, s: x.tip * 5 + smaak.genre(x.o.genres) * 2.5 + score(x.o) / 2 + fresh(x.o) })).sort((a, b) => b.s - a.s);
+  // Hooguit vier tips uit dezelfde titel, anders gaat de hele rij over één serie.
+  const per = {}, kies = (wil, max) => l.filter(x => wil(x.o)).filter(x => !x.why || (per[x.why] = (per[x.why] || 0) + 1) <= 4).slice(0, max).map(x => (x.why ? { ...x.o, why: x.why } : x.o));
+  const nu = kies(o => o.sources.length, 40); for (const k in per) delete per[k];
+  return { now: nu, later: kies(o => !o.sources.length, 20) };
 }
 
 // ---------- aanvullen op de achtergrond ----------
