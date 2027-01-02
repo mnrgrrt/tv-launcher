@@ -38,7 +38,7 @@
       "jbl": "com.skyshowtime.skyshowtime.google"
     },
     {
-      "key": "withlove",
+      "key": "withlove", "genre": "Romantiek",
       "name": "WithLove",
       "color": "#C2185B",
       "match": "withlove",
