@@ -79,10 +79,11 @@ export async function findId(type, name, year) {
   const r = await tmdb(`/search/${type}?query=${enc(name)}${year ? (type === 'tv' ? '&first_air_date_year=' : '&year=') + year : ''}&include_adult=false`);
   return (r.results || [])[0]?.id || 0;
 }
-/** Zoeken over films en series heen (voor de kijkgeschiedenis van Netflix). */
-export async function findAny(name) {
-  const r = await tmdb(`/search/multi?query=${enc(name)}&include_adult=false`);
-  const h = (r.results || []).find(x => x.media_type === 'tv' || x.media_type === 'movie');
+/** Zoeken over films en series heen (voor de kijkgeschiedenis van Netflix). Precies dezelfde naam gaat voor; serie = alleen series. */
+export async function findAny(name, serie) {
+  const r = await tmdb(`/search/${serie ? 'tv' : 'multi'}?query=${enc(name)}&include_adult=false`), plat = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const l = (r.results || []).map(x => ({ ...x, media_type: serie ? 'tv' : x.media_type })).filter(x => x.media_type === 'tv' || x.media_type === 'movie');
+  const h = l.find(x => [x.title, x.name, x.original_title, x.original_name].some(t => t && plat(t) === plat(name))) || l[0];
   return h ? { type: h.media_type, id: h.id, genres: genresFromIds(h.genre_ids) } : null;
 }
 

@@ -14,28 +14,55 @@ db.exec('CREATE TABLE IF NOT EXISTS appdagen (profile INTEGER, app TEXT, dag INT
 export const count = profile => db.prepare('SELECT COUNT(*) n FROM history WHERE profile = ?').get(+profile).n;
 export const forget = profile => { db.prepare('DELETE FROM history WHERE profile = ?').run(+profile); mem.clear(); };
 
-/** Netflix-export ("Title","Date"). Series staan er als "Serie: Seizoen 1: Aflevering"; we houden de naam van de serie. */
+/** Netflix-export ("Title","Date"). Een serie staat erin als "Serie: Seizoen 1: Aflevering", een film als "Film" of "Film: Ondertitel".
+ *  Zonder "Seizoen" is dat niet te zien. Dan zoeken we eerst de hele naam op, en halen er steeds een stuk achteraf tot TMDB iets kent. */
 export function importCsv(profile, csv) {
-  const titles = new Set();
+  profile = +profile;
+  const koppen = new Map();   // stuk voor de eerste dubbele punt -> { serie, namen }
   for (const line of String(csv || '').split(/\r?\n/).slice(1)) {
     const m = /^"((?:[^"]|"")*)"/.exec(line.trim()); if (!m) continue;
-    const t = m[1].replace(/""/g, '"').split(/:\s+(Seizoen|Season|Deel|Part|Limited Series|Miniserie|Volume|Chapter|Hoofdstuk)\b/i)[0].split(': ')[0].trim();
-    if (t && t.length < 120) titles.add(t);
+    const vol = m[1].replace(/""/g, '"').trim(), serie = vol.split(/:\s+(?:Seizoen|Season|Limited Series|Miniserie)\b/i);
+    const kop = (serie.length > 1 ? serie[0] : vol.split(': ')[0]).trim(); if (!kop || vol.length > 300) continue;
+    const k = koppen.get(kop) || { serie: false, namen: new Set() };
+    if (serie.length > 1) k.serie = true; else k.namen.add(vol);
+    koppen.set(kop, k);
   }
-  const list = [...titles].slice(0, 600);
-  if (!list.length) return 0;
-  const have = new Set(db.prepare('SELECT title FROM history WHERE profile = ?').all(+profile).map(r => r.title));
-  // De nieuwe export bepaalt de volgorde; wat er niet meer in staat, schuift naar achteren.
-  db.prepare('UPDATE history SET rang = 600 WHERE profile = ? AND hand = 0').run(+profile);
-  const plek = new Map(list.map((t, i) => [t, i])), zet = db.prepare('UPDATE history SET rang = ? WHERE profile = ? AND title = ?');
-  for (const t of list) if (have.has(t)) zet.run(plek.get(t), +profile, t);
-  const ins = db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres, rang) VALUES (?, ?, ?, ?, ?, ?)');
-  // Op de achtergrond opzoeken; de beheerpagina hoeft niet te wachten.
-  pool(list.filter(t => !have.has(t)), 3, async t => {
-    const h = await tmdb.findAny(t).catch(() => null);
-    ins.run(+profile, t, h ? h.type : '', h ? h.id : 0, JSON.stringify(h ? h.genres : []), plek.get(t));
-  }).then(() => mem.clear());
-  return list.length;
+  // Veel regels met hetzelfde begin: afleveringen van een serie zonder seizoenen.
+  const werk = [...koppen].slice(0, 600).flatMap(([kop, k], plek) => (k.serie || k.namen.size > 12 ? [{ kop, vol: kop, serie: true, plek }] : [...k.namen].map(vol => ({ kop, vol, serie: false, plek }))));
+  if (!werk.length) return 0;
+  // Op de achtergrond opzoeken; de beheerpagina hoeft niet te wachten. Kan TMDB niet antwoorden, dan blijft de titel zoals hij was.
+  const rij = db.prepare('SELECT type, tmdb, genres FROM history WHERE profile = ? AND title = ? AND tmdb > 0'), klaar = new Map(), mis = new Set();
+  pool(werk, 3, async w => {
+    const delen = w.vol.split(': ');
+    try {
+      for (let n = w.serie ? 1 : delen.length; n > 0; n--) {
+        const naam = w.serie ? w.vol : delen.slice(0, n).join(': '), oud = rij.get(profile, naam);
+        const goed = oud && (w.serie ? oud.type === 'tv' : n === delen.length && n > 1);
+        const h = goed ? { type: oud.type, id: oud.tmdb, genres: JSON.parse(oud.genres || '[]') } : await tmdb.findAny(naam, w.serie);
+        if (!h && n > 1) continue;
+        const had = klaar.get(naam); if (!had || w.plek < had.plek) klaar.set(naam, { h, plek: w.plek });
+        return;
+      }
+    } catch { mis.add(w.kop); }
+  }).then(() => {
+    db.exec('BEGIN');
+    try {
+      // De nieuwe export bepaalt de volgorde; wat er niet meer in staat, schuift naar achteren.
+      const naar = db.prepare('UPDATE history SET rang = 600 WHERE profile = ? AND title = ? AND hand = 0');
+      for (const r of db.prepare('SELECT title FROM history WHERE profile = ?').all(profile)) if (klaar.size && !mis.has(r.title) && !mis.has(r.title.split(': ')[0])) naar.run(profile, r.title);
+      // Stond een film er eerder met een halve naam in ("Spider-Man"), dan gaat die regel weg.
+      const weg = db.prepare('DELETE FROM history WHERE profile = ? AND title = ? AND hand = 0');
+      for (const w of werk) if (w.vol !== w.kop && !klaar.has(w.kop) && !mis.has(w.kop)) weg.run(profile, w.kop);
+      const ins = db.prepare(`INSERT INTO history (profile, title, type, tmdb, genres, rang) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (profile, title) DO UPDATE SET type = excluded.type, tmdb = excluded.tmdb, genres = excluded.genres, rang = excluded.rang WHERE hand = 0`);
+      for (const [naam, { h, plek }] of klaar) ins.run(profile, naam, h ? h.type : '', h ? h.id : 0, JSON.stringify(h ? h.genres : []), plek);
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    mem.clear();
+    const op = [...klaar.values()], onbekend = op.filter(x => !x.h).length;
+    console.log(`kijkgeschiedenis profiel #${profile}: ${op.length} titels, ${onbekend} niet bij TMDB gevonden${mis.size ? `, ${mis.size} niet opgezocht` : ''}`);
+  }).catch(e => console.error('kijkgeschiedenis:', e.message));
+  return koppen.size;
 }
 
 /** "Al gezien": ergens anders gekeken (Netflix, Videoland, WithLove, SkyShowtime, bioscoop). Telt mee voor de tips, en de titel zelf komt niet meer als tip. */
@@ -46,7 +73,7 @@ export async function zetGezien(profile, type, id, aan) {
     const d = await tmdb.info(type, +id), naam = (await tmdb.details(type, +id)).title;
     db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres, hand) VALUES (?, ?, ?, ?, ?, ?)').run(+profile, naam || String(id), type, +id, JSON.stringify(d.genres), Date.now());
   }
-  mem.delete(+profile);
+  mem.delete(+profile); mem.delete(SAMEN);
 }
 /** Een app geopend die over één genre gaat (WithLove). Hooguit één keer per dag geteld. */
 const appGenre = app => tmdb.services().find(s => s.key === app)?.genre || '';
@@ -58,13 +85,14 @@ export function appOpen(profile, app) {
 // ---------- wat past bij dit profiel ----------
 // Twee dingen samen. 1: titels die lijken op wat iemand keek (aanbevelingen van TMDB per gekeken titel).
 // 2: genres waar dit profiel méér van kijkt dan de rest van het gezin. Alleen "kijkt veel drama" zegt niets: dat doet iedereen.
-const DAG = 86400e3, ZAADJES = 40;
-/** Wat dit profiel keek of op Mijn lijst zette, met een gewicht: "movie:123" -> { type, id, title, w, genres }. */
+const DAG = 86400e3, ZAADJES = 40, SAMEN = 1;
+/** Wat dit profiel keek of op Mijn lijst zette, met een gewicht: "movie:123" -> { type, id, title, w, genres, gezien }. Alleen op Mijn lijst = niet gezien. */
 function gekeken(profile) {
   const m = new Map(), nu = Date.now();
-  const zet = (type, id, title, w, genres) => {
+  const zet = (type, id, title, w, genres, gezien = true) => {
     if (!(id > 0) || (type !== 'movie' && type !== 'tv')) return;
-    const k = type + ':' + id, h = m.get(k) || { type, id, title: '', w: 0, genres: [] };
+    const k = type + ':' + id, h = m.get(k) || { type, id, title: '', w: 0, genres: [], gezien: false };
+    h.gezien = h.gezien || gezien;
     h.w = Math.max(h.w, w) + Math.min(h.w, w) * 0.3; h.title = h.title || title || ''; if (!h.genres.length) h.genres = genres || []; m.set(k, h);
   };
   // Gekeken in Sjuul TV: recent telt het zwaarst. Even geopend of uit Verder kijken gehaald telt niet.
@@ -73,7 +101,7 @@ function gekeken(profile) {
     zet(type, r.tmdb, type === 'movie' ? JSON.parse(r.meta || '{}').title : '', 1 + 3 * Math.pow(0.5, (nu - r.updated) / (60 * DAG)), lookup(type, r.tmdb));
   }
   for (const r of db.prepare('SELECT meta FROM mylist WHERE profile = ?').all(profile)) {
-    const x = JSON.parse(r.meta || '{}'), type = x.type === 'tv' ? 'tv' : 'movie'; zet(type, +x.tmdb, x.title, 3, lookup(type, +x.tmdb));
+    const x = JSON.parse(r.meta || '{}'), type = x.type === 'tv' ? 'tv' : 'movie'; zet(type, +x.tmdb, x.title, 3, lookup(type, +x.tmdb), false);
   }
   // Netflix-export: laatst gekeken telt het meest. Zelf op "Al gezien" gezet: net zo zwaar als gekeken in Sjuul TV.
   for (const r of db.prepare('SELECT title, type, tmdb, genres, rang, hand FROM history WHERE profile = ?').all(profile))
@@ -110,7 +138,10 @@ async function bereken(profile) {
   const gem = g => (rest.length ? rest.reduce((a, r) => a + (r[g] || 0), 0) / rest.length : 0), lift = {};
   // Het hele gezin samen, of niemand om mee te vergelijken: dan doen genres niet mee.
   if (!gezin && rest.length) for (const g of new Set([...Object.keys(ik), ...rest.flatMap(Object.keys)])) lift[g] = Math.max(-1, Math.min(1, Math.log2(((ik[g] || 0) + 0.02) / (gem(g) + 0.02))));
-  return { lijkt, gezien: new Set(zelf.keys()), genre: l => (l?.length && mijn.size ? l.reduce((a, g) => a + (lift[g] ?? 0), 0) / l.length : 0) };
+  // Samen kijken: wat iemand van het gezin al zag, valt ook weg. Wat bij iemand op Mijn lijst staat juist niet.
+  const weg = new Set(zelf.keys());
+  if (profile === SAMEN) for (const m of alle.values()) for (const [k, x] of m) if (x.gezien) weg.add(k);
+  return { lijkt, gezien: weg, genre: l => (l?.length && mijn.size ? l.reduce((a, g) => a + (lift[g] ?? 0), 0) / l.length : 0) };
 }
 // Per profiel bewaard en na drie uur op de achtergrond opnieuw: Home hoeft er niet op te wachten.
 const mem = new Map();
