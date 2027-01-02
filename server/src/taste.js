@@ -46,7 +46,7 @@ export async function zetGezien(profile, type, id, aan) {
     const d = await tmdb.info(type, +id), naam = (await tmdb.details(type, +id)).title;
     db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres, hand) VALUES (?, ?, ?, ?, ?, ?)').run(+profile, naam || String(id), type, +id, JSON.stringify(d.genres), Date.now());
   }
-  mem.delete(+profile);
+  mem.delete(+profile); mem.delete(SAMEN);
 }
 /** Een app geopend die over één genre gaat (WithLove). Hooguit één keer per dag geteld. */
 const appGenre = app => tmdb.services().find(s => s.key === app)?.genre || '';
@@ -58,13 +58,14 @@ export function appOpen(profile, app) {
 // ---------- wat past bij dit profiel ----------
 // Twee dingen samen. 1: titels die lijken op wat iemand keek (aanbevelingen van TMDB per gekeken titel).
 // 2: genres waar dit profiel méér van kijkt dan de rest van het gezin. Alleen "kijkt veel drama" zegt niets: dat doet iedereen.
-const DAG = 86400e3, ZAADJES = 40;
-/** Wat dit profiel keek of op Mijn lijst zette, met een gewicht: "movie:123" -> { type, id, title, w, genres }. */
+const DAG = 86400e3, ZAADJES = 40, SAMEN = 1;
+/** Wat dit profiel keek of op Mijn lijst zette, met een gewicht: "movie:123" -> { type, id, title, w, genres, gezien }. Alleen op Mijn lijst = niet gezien. */
 function gekeken(profile) {
   const m = new Map(), nu = Date.now();
-  const zet = (type, id, title, w, genres) => {
+  const zet = (type, id, title, w, genres, gezien = true) => {
     if (!(id > 0) || (type !== 'movie' && type !== 'tv')) return;
-    const k = type + ':' + id, h = m.get(k) || { type, id, title: '', w: 0, genres: [] };
+    const k = type + ':' + id, h = m.get(k) || { type, id, title: '', w: 0, genres: [], gezien: false };
+    h.gezien = h.gezien || gezien;
     h.w = Math.max(h.w, w) + Math.min(h.w, w) * 0.3; h.title = h.title || title || ''; if (!h.genres.length) h.genres = genres || []; m.set(k, h);
   };
   // Gekeken in Sjuul TV: recent telt het zwaarst. Even geopend of uit Verder kijken gehaald telt niet.
@@ -73,7 +74,7 @@ function gekeken(profile) {
     zet(type, r.tmdb, type === 'movie' ? JSON.parse(r.meta || '{}').title : '', 1 + 3 * Math.pow(0.5, (nu - r.updated) / (60 * DAG)), lookup(type, r.tmdb));
   }
   for (const r of db.prepare('SELECT meta FROM mylist WHERE profile = ?').all(profile)) {
-    const x = JSON.parse(r.meta || '{}'), type = x.type === 'tv' ? 'tv' : 'movie'; zet(type, +x.tmdb, x.title, 3, lookup(type, +x.tmdb));
+    const x = JSON.parse(r.meta || '{}'), type = x.type === 'tv' ? 'tv' : 'movie'; zet(type, +x.tmdb, x.title, 3, lookup(type, +x.tmdb), false);
   }
   // Netflix-export: laatst gekeken telt het meest. Zelf op "Al gezien" gezet: net zo zwaar als gekeken in Sjuul TV.
   for (const r of db.prepare('SELECT title, type, tmdb, genres, rang, hand FROM history WHERE profile = ?').all(profile))
@@ -110,7 +111,10 @@ async function bereken(profile) {
   const gem = g => (rest.length ? rest.reduce((a, r) => a + (r[g] || 0), 0) / rest.length : 0), lift = {};
   // Het hele gezin samen, of niemand om mee te vergelijken: dan doen genres niet mee.
   if (!gezin && rest.length) for (const g of new Set([...Object.keys(ik), ...rest.flatMap(Object.keys)])) lift[g] = Math.max(-1, Math.min(1, Math.log2(((ik[g] || 0) + 0.02) / (gem(g) + 0.02))));
-  return { lijkt, gezien: new Set(zelf.keys()), genre: l => (l?.length && mijn.size ? l.reduce((a, g) => a + (lift[g] ?? 0), 0) / l.length : 0) };
+  // Samen kijken: wat iemand van het gezin al zag, valt ook weg. Wat bij iemand op Mijn lijst staat juist niet.
+  const weg = new Set(zelf.keys());
+  if (profile === SAMEN) for (const m of alle.values()) for (const [k, x] of m) if (x.gezien) weg.add(k);
+  return { lijkt, gezien: weg, genre: l => (l?.length && mijn.size ? l.reduce((a, g) => a + (lift[g] ?? 0), 0) / l.length : 0) };
 }
 // Per profiel bewaard en na drie uur op de achtergrond opnieuw: Home hoeft er niet op te wachten.
 const mem = new Map();
