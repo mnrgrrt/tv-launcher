@@ -534,7 +534,9 @@
     }));
     d.appendChild(bt); paint(); openOverlay(d);
   }
-  function openService(x) { if (x.app.scherm) return go(x.app.scherm); if (!N) return; if (x.app.input) N.openInput(x.app.input); else N.launch(x.app.pkg); }
+  function openService(x) {
+    if (x.svc && x.svc.genre) api('POST', '/api/app-open', { profile: S.profile, app: x.svc.key }).catch(function () {});   // WithLove: telt als romantisch
+    if (x.app.scherm) return go(x.app.scherm); if (!N) return; if (x.app.input) N.openInput(x.app.input); else N.launch(x.app.pkg); }
   // In- of uitgeplugd: het beginscherm opnieuw opbouwen (alleen als je daar bent en niets open hebt).
   window.__inputs = function () { if (current && current.name === 'home' && !overlay) go('home', current.args, true); };
   // Odido staat altijd vooraan, voor elk profiel, ook als dat een eigen volgorde heeft (wens van Gerry).
@@ -1323,6 +1325,12 @@
         var b = this; seen = !seen;
         setWatched([{ key: src, kind: 'movie', meta: { title: d.title || a.title, img: d.backdrop || '', tmdb: a.tmdb, type: 'movie' } }], seen).then(function () { b.innerHTML = seen ? '✓ Bekeken' : 'Markeer als bekeken'; });
       }));
+      // Ergens anders gekeken? Alleen als er geen gewone knop "bekeken" is.
+      else if (d.tmdb) {
+        var gz = F(h('button', { class: 'btn' }, 'Al gezien'), function () { drukGz(); });
+        var drukGz = K.alGezien(a.type, d.tmdb, function (aan) { gz.innerHTML = aan ? '✓ Al gezien' : 'Al gezien'; });
+        bt.appendChild(gz);
+      }
       // Staat deze titel in Verder kijken? Dan ook een knop om hem daar weg te halen (zonder hem op bekeken te zetten).
       get('/api/continue?profile=' + S.profile).then(function (l) {
         var c = l.filter(function (x) {

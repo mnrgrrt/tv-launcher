@@ -26,7 +26,7 @@
       "match": "skyshowtime"
     },
     {
-      "key": "withlove",
+      "key": "withlove", "genre": "Romantiek",
       "name": "WithLove",
       "match": "withlove"
     },

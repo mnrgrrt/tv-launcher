@@ -494,6 +494,10 @@
       if (!series && src) two.appendChild(tap(h('button', { class: 'btn' }, seen ? '✓ Bekeken' : 'Bekeken'), function () {
         var b = this; seen = !seen; setWatched([{ key: src, kind: 'movie', meta: { title: d.title || a.title, img: d.backdrop || '', tmdb: a.tmdb, type: 'movie' } }], seen).then(function () { b.textContent = seen ? '✓ Bekeken' : 'Bekeken'; });
       }));
+      else if (d.tmdb) {
+        var gz = tap(h('button', { class: 'btn' }, 'Al gezien'), function () { drukGz(); });
+        var drukGz = K.alGezien(a.type, d.tmdb, function (aan) { gz.textContent = aan ? '✓ Al gezien' : 'Al gezien'; }); two.appendChild(gz);
+      }
       two.appendChild(tap(h('button', { class: 'btn' }, inList ? '✓ Mijn lijst' : '+ Mijn lijst'), function () {
         var b = this; api('POST', '/api/mylist', { profile: S.profile, key: src || 'tmdb:' + a.type + a.tmdb, meta: { title: d.title || a.title, img: d.poster || '', type: a.type, tmdb: a.tmdb, plex: a.plex || null, vod: a.vod || null, vodKind: a.vodKind || '' } })
           .then(function (r2) { b.textContent = r2.inList ? '✓ Mijn lijst' : '+ Mijn lijst'; toast(r2.inList ? 'Op je lijst gezet' : 'Van je lijst gehaald'); });

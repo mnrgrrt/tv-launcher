@@ -370,6 +370,11 @@ on('GET', '/api/show', 'device', ({ q }) => {
   if (!plexKey && !vodId) throw Object.assign(new Error('Geen serie opgegeven'), { status: 400 });
   return profiles.showState(+q.get('profile') || 1, plexKey ? { plex: plexKey } : { vod: vodId });
 });
+// Al gezien op Netflix, SkyShowtime, in de bioscoop: telt mee voor de kijktips. En apps over één genre (WithLove).
+const soort = t => (t === 'tv' ? 'tv' : 'movie'), nr = x => { const n = Math.trunc(+x) || 0; if (n <= 0) throw Object.assign(new Error('Deze titel heeft geen TMDB-nummer'), { status: 400 }); return n; };
+on('GET', '/api/seen', 'device', ({ dev, q }) => ({ on: taste.alGezien(wie(dev, q.get('profile')), soort(q.get('type')), nr(q.get('tmdb'))) }));
+on('POST', '/api/seen', 'device', async ({ dev, b }) => { await taste.zetGezien(wie(dev, b.profile), soort(b.type), nr(b.tmdb), !!b.on); return { on: !!b.on }; });
+on('POST', '/api/app-open', 'device', ({ dev, b }) => { taste.appOpen(wie(dev, b.profile), String(b.app || '')); return { ok: true }; });
 on('GET', '/api/mylist', 'device', ({ q }) => profiles.mylist(+q.get('profile') || 1));
 on('POST', '/api/mylist', 'device', ({ b }) => ({ inList: profiles.toggleList(+b.profile || 1, b.key, b.meta) }));
 on('GET', '/api/favorites', 'device', ({ q }) => profiles.favorites(+q.get('profile') || 1));

@@ -1,10 +1,15 @@
-// Smaak per profiel: welke genres iemand kijkt. Uit wat er in Thuis gekeken is, Mijn lijst en een eenmalig
-// geïmporteerde kijkgeschiedenis (Netflix). Alleen titels en genres worden bewaard, het bestand zelf niet.
+// Smaak per profiel. Uit wat er in Sjuul TV gekeken is, Mijn lijst, "Al gezien" (op Netflix, Videoland, SkyShowtime, de bioscoop...) en de
+// kijkgeschiedenis van Netflix (csv, opnieuw uploaden mag). Alleen titels en genres worden bewaard, het bestand zelf niet.
+// De streamingdiensten vertellen zelf niet wat je kijkt; een app als WithLove openen telt als een beetje romantisch (genre in services.json).
 import { db } from './db.js';
 import { pool } from './http.js';
 import * as tmdb from './tmdb.js';
 
 db.exec('CREATE TABLE IF NOT EXISTS history (profile INTEGER, title TEXT, type TEXT, tmdb INTEGER, genres TEXT, PRIMARY KEY (profile, title))');
+// rang: plek in de export (0 = laatst gekeken). hand: zelf op "Al gezien" gezet, met het moment erbij.
+if (!db.prepare('PRAGMA table_info(history)').all().some(c => c.name === 'rang')) db.exec(`ALTER TABLE history ADD COLUMN rang INTEGER DEFAULT 0; ALTER TABLE history ADD COLUMN hand INTEGER DEFAULT 0;
+  UPDATE history SET rang = (SELECT COUNT(*) FROM history h WHERE h.profile = history.profile AND h.rowid < history.rowid)`);
+db.exec('CREATE TABLE IF NOT EXISTS appdagen (profile INTEGER, app TEXT, dag INTEGER, PRIMARY KEY (profile, app, dag))');
 
 export const count = profile => db.prepare('SELECT COUNT(*) n FROM history WHERE profile = ?').get(+profile).n;
 export const forget = profile => { db.prepare('DELETE FROM history WHERE profile = ?').run(+profile); mem.clear(); };
@@ -18,14 +23,36 @@ export function importCsv(profile, csv) {
     if (t && t.length < 120) titles.add(t);
   }
   const list = [...titles].slice(0, 600);
+  if (!list.length) return 0;
   const have = new Set(db.prepare('SELECT title FROM history WHERE profile = ?').all(+profile).map(r => r.title));
-  const ins = db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres) VALUES (?, ?, ?, ?, ?)');
+  // De nieuwe export bepaalt de volgorde; wat er niet meer in staat, schuift naar achteren.
+  db.prepare('UPDATE history SET rang = 600 WHERE profile = ? AND hand = 0').run(+profile);
+  const plek = new Map(list.map((t, i) => [t, i])), zet = db.prepare('UPDATE history SET rang = ? WHERE profile = ? AND title = ?');
+  for (const t of list) if (have.has(t)) zet.run(plek.get(t), +profile, t);
+  const ins = db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres, rang) VALUES (?, ?, ?, ?, ?, ?)');
   // Op de achtergrond opzoeken; de beheerpagina hoeft niet te wachten.
   pool(list.filter(t => !have.has(t)), 3, async t => {
     const h = await tmdb.findAny(t).catch(() => null);
-    ins.run(+profile, t, h ? h.type : '', h ? h.id : 0, JSON.stringify(h ? h.genres : []));
+    ins.run(+profile, t, h ? h.type : '', h ? h.id : 0, JSON.stringify(h ? h.genres : []), plek.get(t));
   }).then(() => mem.clear());
   return list.length;
+}
+
+/** "Al gezien": ergens anders gekeken (Netflix, Videoland, WithLove, SkyShowtime, bioscoop). Telt mee voor de tips, en de titel zelf komt niet meer als tip. */
+export const alGezien = (profile, type, id) => !!db.prepare('SELECT 1 FROM history WHERE profile = ? AND type = ? AND tmdb = ?').get(+profile, type, +id);
+export async function zetGezien(profile, type, id, aan) {
+  db.prepare('DELETE FROM history WHERE profile = ? AND type = ? AND tmdb = ?').run(+profile, type, +id);
+  if (aan) {
+    const d = await tmdb.info(type, +id), naam = (await tmdb.details(type, +id)).title;
+    db.prepare('INSERT OR REPLACE INTO history (profile, title, type, tmdb, genres, hand) VALUES (?, ?, ?, ?, ?, ?)').run(+profile, naam || String(id), type, +id, JSON.stringify(d.genres), Date.now());
+  }
+  mem.delete(+profile);
+}
+/** Een app geopend die over één genre gaat (WithLove). Hooguit één keer per dag geteld. */
+const appGenre = app => tmdb.services().find(s => s.key === app)?.genre || '';
+export function appOpen(profile, app) {
+  if (!appGenre(app)) return;
+  db.prepare('INSERT OR IGNORE INTO appdagen VALUES (?, ?, ?)').run(+profile, app, Math.floor(Date.now() / 86400e3));
 }
 
 // ---------- wat past bij dit profiel ----------
@@ -48,9 +75,9 @@ function gekeken(profile) {
   for (const r of db.prepare('SELECT meta FROM mylist WHERE profile = ?').all(profile)) {
     const x = JSON.parse(r.meta || '{}'), type = x.type === 'tv' ? 'tv' : 'movie'; zet(type, +x.tmdb, x.title, 3, lookup(type, +x.tmdb));
   }
-  // Netflix-export: nieuwste eerst, dus hoe verder naar achteren hoe minder het telt.
-  const h = db.prepare('SELECT title, type, tmdb, genres FROM history WHERE profile = ? ORDER BY rowid').all(profile);
-  h.forEach((r, n) => zet(r.type, r.tmdb, r.title, 0.5 + 1.5 * (1 - n / h.length), JSON.parse(r.genres || '[]')));
+  // Netflix-export: laatst gekeken telt het meest. Zelf op "Al gezien" gezet: net zo zwaar als gekeken in Sjuul TV.
+  for (const r of db.prepare('SELECT title, type, tmdb, genres, rang, hand FROM history WHERE profile = ?').all(profile))
+    zet(r.type, r.tmdb, r.title, r.hand ? 1 + 3 * Math.pow(0.5, (nu - r.hand) / (60 * DAG)) : 0.5 + 1.5 * Math.max(0, 1 - r.rang / 600), JSON.parse(r.genres || '[]'));
   return m;
 }
 /** Genres van een titel uit wat we al weten (TMDB-gegevens van de catalogus). */
@@ -77,6 +104,9 @@ async function bereken(profile) {
   const max = Math.max(1e-9, ...[...lijkt.values()].map(x => x.s)); for (const x of lijkt.values()) x.s = Math.sqrt(x.s / max);
   // Genres: vergeleken met de andere profielen. 1 = zo gewoon als bij de rest, 2 = twee keer zo veel.
   const ik = verdeling([...mijn.values()]), rest = ids.filter(id => id !== profile && alle.get(id).size >= 8).map(id => verdeling([...alle.get(id).values()]));
+  // Dagen dat iemand een app over één genre opende (laatste 90 dagen), hooguit een kwart van het geheel.
+  const vandaag = Math.floor(Date.now() / DAG);
+  for (const r of db.prepare('SELECT app, COUNT(*) n FROM appdagen WHERE profile = ? AND dag > ? GROUP BY app').all(profile, vandaag - 90)) { const g = appGenre(r.app); if (g) ik[g] = (ik[g] || 0) + Math.min(0.25, r.n * 0.02); }
   const gem = g => (rest.length ? rest.reduce((a, r) => a + (r[g] || 0), 0) / rest.length : 0), lift = {};
   // Het hele gezin samen, of niemand om mee te vergelijken: dan doen genres niet mee.
   if (!gezin && rest.length) for (const g of new Set([...Object.keys(ik), ...rest.flatMap(Object.keys)])) lift[g] = Math.max(-1, Math.min(1, Math.log2(((ik[g] || 0) + 0.02) / (gem(g) + 0.02))));

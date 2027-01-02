@@ -178,6 +178,12 @@
   function setWatched(items, on) {
     return api('POST', '/api/watched', { profile: S.profile, items: items, on: on }).then(function () { S.ov = {}; }, function (e) { ui.toast(e.message); throw e; });
   }
+  // "Al gezien": ergens anders gekeken (Netflix, WithLove, bioscoop). zet(aan) werkt de knop bij; geeft terug wat er bij een druk gebeurt.
+  function alGezien(type, tmdb, zet) {
+    var aan = false, zetAan = function (r) { aan = r.on; zet(aan); };
+    get('/api/seen?profile=' + S.profile + '&type=' + type + '&tmdb=' + tmdb).then(zetAan, function () {});
+    return function () { api('POST', '/api/seen', { profile: S.profile, type: type, tmdb: tmdb, on: !aan }).then(function (r) { zetAan(r); ui.toast(aan ? 'Telt mee voor je tips' : 'Telt niet meer mee'); }, function (e) { ui.toast(e.message, 5000); }); };
+  }
   function rating(o) { var r = o.imdbRating || o.vote || 0; return r ? '★ ' + r.toFixed(1).replace('.', ',') : ''; }
   function whereFrom(o) { return (o.sources || []).map(function (s) { return s === 'plex' ? 'Plex' : 'IPTV'; }).join(', '); }
 
@@ -324,5 +330,5 @@
   window.Kern = { N: N, can: can, ui: ui, info: info, pair: pair, unpair: unpair, S: S, esc: esc, h: h, pad: pad, clock: clock, dayName: dayName, native: native, api: api, get: get, img: img, bg: bg,
     keep: keep, kept: kept, startInfo: startInfo, mark: mark, gidsKies: gidsKies,
     me: me, setProfile: setProfile, position: position, start: start, playPlex: playPlex, playMovie: playMovie, playEpisode: playEpisode, resume: resume,
-    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont, klaarzetten: klaarzetten, clips: clips };
+    playLive: playLive, playCatchup: playCatchup, tvs: tvs, setTv: setTv, listen: listen, setWatched: setWatched, rating: rating, whereFrom: whereFrom, nextUp: nextUp, hideCont: hideCont, klaarzetten: klaarzetten, alGezien: alGezien, clips: clips };
 })();
