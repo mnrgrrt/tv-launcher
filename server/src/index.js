@@ -235,10 +235,10 @@ on('POST', '/api/media/sub', 'device', async ({ res, b }) => {
 on('POST', '/api/hls/stop', 'device', ({ b, dev }) => { hls.stop(String(b.id || ''), dev.id); return { ok: true }; });
 
 // services = de diensten van dit profiel (de tv weet welke er op het apparaat staan); leeg = alle diensten.
-// Nieuw voor jou: nieuw uit alle bronnen, wat bij de smaak van dit profiel past bovenaan.
+// Tips voor jou: wat lijkt op wat dit profiel keek, en wat nieuw of populair is als het past.
 on('GET', '/api/foryou', 'device', async ({ q }) => {
   const prof = +q.get('profile') || 1;
-  const l = await catalog.forYou(catalog.prefsOf(profileOf(prof)), taste.forProfile(prof, taste.lookup));
+  const l = await catalog.forYou(catalog.prefsOf(profileOf(prof)), await taste.voor(prof));
   return { now: l.now.map(o => withSources(o.kind)(o)), later: metVraag(l.later) };
 });
 on('GET', '/api/clips/channels', 'device', () => clipkanalen.voorTv());
@@ -268,7 +268,7 @@ const withSources = kind => o => ({ ...o, vod: o.vod ? withVod(kind, o.vod) : nu
 // services = de diensten van het profiel (de tv weet welke apps er staan); de voorkeuren (minimumcijfer, genres overslaan) komen uit het profiel.
 const profileOf = id => profiles.list().find(x => x.id === id);
 on('GET', '/api/catalog/:kind/overview', 'device', async ({ p, q }) => {
-  const o = await catalog.overview(kindOf(p.kind), catalog.prefsOf(profileOf(+q.get('profile'))));
+  const o = await catalog.overview(kindOf(p.kind), catalog.prefsOf(profileOf(+q.get('profile'))), await taste.voor(+q.get('profile') || 1));
   return { ...o, newest: o.newest.map(withSources(p.kind)) };
 });
 on('GET', '/api/catalog/:kind/browse', 'device', async ({ p, q }) => {
@@ -470,6 +470,8 @@ setInterval(() => catalog.enrich().catch(() => {}), 3600e3);
 // Land kiezen: OPNsense vergeet zijn externe aliassen bij een herstart. Elke 5 minuten alles terugzetten zoals het hoort.
 setTimeout(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 15e3);
 setInterval(() => vpn.sync().catch(e => console.error('vpn sync:', e.message)), 5 * 60e3);
+// Kijktips: per profiel alvast uitrekenen (daarna ververst het zichzelf als iemand kijkt).
+setTimeout(() => taste.warm(), 45e3);
 // Klaarzetten: wachtende verzoeken, wat er binnen is en het volgende seizoen.
 setTimeout(() => requests.ronde(), 60e3);
 setInterval(() => requests.ronde(), 10 * 60e3);

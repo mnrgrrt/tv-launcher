@@ -135,7 +135,7 @@
     return '<div class="badges">' + (b.length ? b.join('') : '<span class="nog">' + (o.asked ? 'Klaargezet' : 'Niet bij jou') + '</span>') + '</div>';
   }
   function poster(o, kind) {
-    return tap(h('button', { class: 'poster' }, '<div class="th" style="' + bg(o.poster) + '">' + badges(o) + '</div><div class="t1">' + esc(o.title) + '</div><div class="t2">' + esc([o.year, rating(o)].filter(Boolean).join(' · ')) + '</div>'),
+    return tap(h('button', { class: 'poster' }, '<div class="th" style="' + bg(o.poster) + '">' + badges(o) + '</div><div class="t1">' + esc(o.title) + '</div><div class="t2">' + esc(o.why ? 'Zoals ' + o.why : [o.year, rating(o)].filter(Boolean).join(' · ')) + '</div>'),
       function () { openTitle(o, kind); });
   }
   function openTitle(o, kind) {
@@ -184,7 +184,8 @@
     news.appendChild(loading());
     get('/api/foryou?profile=' + S.profile).then(function (d) {
       news.innerHTML = d.now.length ? '' : '<div class="empty">Nu niets nieuws voor jou. Kijk in Bibliotheek of Live.</div>';
-      news.appendChild(section('Nieuw voor jou', d.now.map(function (o) { return poster(o, o.kind); })));
+      news.appendChild(section('Tips voor jou', d.now.map(function (o) { return poster(o, o.kind); })));
+      news.appendChild(section('Tips, nog niet bij jou', d.later.map(function (o) { return poster(o, o.kind); })));
     }).catch(function (e) { news.innerHTML = '<div class="empty">tv-serverr is nu niet bereikbaar. ' + esc(e.message) + '</div>'; });
     return el;
   };

@@ -315,7 +315,7 @@
   }
   // Eén titel uit de catalogus (Plex en IPTV samen).
   function titleTile(o, kind, onfocus) {
-    return poster({ focus: onfocus, title: o.title, sub: o.soon ? o.year + ' · ' + o.soon : [o.year, rating(o)].filter(Boolean).join(' · '), img: o.poster, badges: srcBadges(o), ok: function () { openTitle(o, kind); },
+    return poster({ focus: onfocus, title: o.title, sub: o.soon ? o.year + ' · ' + o.soon : o.why ? 'Zoals ' + o.why : [o.year, rating(o)].filter(Boolean).join(' · '), img: o.poster, badges: srcBadges(o), ok: function () { openTitle(o, kind); },
       long: function () { if (kind === 'movie' && o.plex) playPlex(o.plex.key, o.plex); else if (kind === 'movie' && o.vod) playMovie(o.vod); } });
   }
   function openTitle(o, kind) {
@@ -961,13 +961,13 @@
     var slots = {}; ['svc', 'foryou', 'fav', 'later'].forEach(function (k) { slots[k] = h('div'); inner.appendChild(slots[k]); });
     slots.svc.className = 'first';
     var q = 'profile=' + S.profile;
-    // Nieuw voor jou: nieuw in Plex en IPTV en wat nu populair is; wat bij jouw smaak past bovenaan.
+    // Tips voor jou: wat lijkt op wat dit profiel keek, en wat nieuw of populair is als het past.
     var tile = function (o) { return titleTile(o, o.kind, showPhoto); };
     quick('foryou:' + S.profile, '/api/foryou?' + q, function (d) { return d.now.concat(d.later); }, [slots.foryou, slots.later], function (d) {
-      if (d.now.length) slots.foryou.appendChild(rowSection('Nieuw voor jou', d.now.map(tile), null, true));
+      if (d.now.length) slots.foryou.appendChild(rowSection('Tips voor jou', d.now.map(tile), null, true));
       fold([slots.svc, slots.foryou]);
-      if (d.later.length) slots.later.appendChild(rowSection('Populair, niet bij jou', d.later.map(tile), null, true));
-      K.mark('Nieuw voor jou');
+      if (d.later.length) slots.later.appendChild(rowSection('Tips, nog niet bij jou', d.later.map(tile), null, true));
+      K.mark('Tips voor jou');
     }, function (e) { slots.foryou.innerHTML = '<div class="empty">Sjuul TV kan tv-serverr nu niet bereiken. ' + esc(e.message) + '</div>'; });
     // Favoriet genre van dit profiel (Mijn profiel › Voorkeuren): de beste titels die je kunt kijken.
     var fav = (me().prefs || {}).favGenre;

@@ -48,6 +48,14 @@ export function trending(type) {
   });
 }
 
+/** Titels die lijken op deze titel (aanbevelingen van TMDB). Twee weken bewaard. */
+export function similarTo(type, id) {
+  return cached(`tmdb:lijkt:${type}:${id}`, 14 * 86400e3, async () => {
+    const r = await tmdb(`/${type}/${id}/recommendations?language=nl-NL`);
+    return (r.results || []).filter(x => x.poster_path).slice(0, 20).map(x => catItem(x, type));
+  });
+}
+
 /** Mooiste achtergrond (zonder tekst erin) en het titellogo, voor de grote afbeelding op Thuis. Een week bewaard. */
 export function art(type, id) {
   return cached(`tmdb:art2:${type}:${id}`, 7 * 86400e3, async () => {
